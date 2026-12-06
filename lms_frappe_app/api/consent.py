@@ -9,6 +9,7 @@
 """
 
 import frappe
+from frappe import _
 
 from lms_frappe_app.agent_learning import consent
 from lms_frappe_app.agent_learning.errors import Отказ
@@ -37,12 +38,9 @@ def accept(age_confirmed=False, documents_accepted=False) -> dict:
 	# Отметки ставит сам человек в браузере: не агент по токену и не тот, кто
 	# вошёл «от имени» ученика. `Why:` иначе «явное» согласие давал бы не он.
 	if frappe.get_request_header("Authorization") or consent.от_имени():
-		raise Отказ(ТОЛЬКО_САМ, "Согласие даётся только самим пользователем на экране согласия")
+		raise Отказ(ТОЛЬКО_САМ, _("Only the user can give consent, on the consent screen"))
 	if not (_да(age_confirmed) and _да(documents_accepted)):
-		raise Отказ(
-			НУЖНЫ_ОТМЕТКИ,
-			"Чтобы продолжить, подтвердите возраст и примите условия",
-		)
+		raise Отказ(НУЖНЫ_ОТМЕТКИ, _("To continue, confirm your age and accept the terms"))
 	consent.принять(пользователь)
 	return {"version": consent.редакция_документов()}
 
@@ -59,9 +57,10 @@ def decline_underage() -> dict:
 	"""
 	пользователь = текущий_пользователь()
 	if frappe.get_request_header("Authorization") or consent.от_имени():
-		raise Отказ(ТОЛЬКО_САМ, "Сообщить о возрасте может только сам пользователь на экране согласия")
+		raise Отказ(ТОЛЬКО_САМ, _("Only the user can report their age, on the consent screen"))
 	if frappe.db.get_value("User", пользователь, "user_type") != "Website User":
 		raise Отказ(
-			СОТРУДНИК, "Учётную запись сотрудника закрывает администратор: напишите на privacy@cenda.app"
+			СОТРУДНИК,
+			_("A staff account is closed by an administrator: email {0}").format(consent.ПОЧТА_ДАННЫХ),
 		)
 	return {"result": consent.убрать_аккаунт(пользователь, consent.НЕТ_18)}

@@ -54,7 +54,13 @@ from frappe.utils import cast, cint
 )
 #: `frappe.flags`: (группа, ученик) записи в группу, которая сейчас сохраняется.
 ГРУППА = "lms_frappe_app_enrollment_batch"
-ОТКАЗ = "Запись на курс меняется только методами платформы"
+
+
+def текст_отказа() -> str:
+	"""Отказ на языке запроса. Функцией, а не константой: `_()` переводит в
+	момент вызова; исходник английский, русский — в `ru.csv`
+	(learning-services#879)."""
+	return _("Course enrollment can only be changed through the platform's own methods")
 
 
 def проверить_зачисление(doc, method=None) -> None:
@@ -142,4 +148,4 @@ def _значение(df, значение):
 
 
 def _отказать() -> None:
-	frappe.throw(_(ОТКАЗ), frappe.PermissionError)
+	frappe.throw(текст_отказа(), frappe.PermissionError)

@@ -585,7 +585,7 @@ def отказать_штатному_запросу(doc, method=None) -> None:
 	по письму на `consent.ПОЧТА_ДАННЫХ`.
 	"""
 	frappe.throw(
-		frappe._("Копию данных и удаление аккаунта запрашивают письмом на {0}").format(consent.ПОЧТА_ДАННЫХ),
+		frappe._("To get a copy of your data or delete your account, email {0}").format(consent.ПОЧТА_ДАННЫХ),
 		frappe.ValidationError,
 	)
 

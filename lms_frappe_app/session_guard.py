@@ -28,8 +28,6 @@ from lms_frappe_app import security_log
 #: `session_expiry` в System Settings, этот срок его не заменяет.
 СРОК_СЕССИИ = timedelta(days=30)
 
-ОТКАЗ_SID = "Сессия в адресе запроса не принимается: войдите через страницу входа."
-
 
 def sid_в_параметрах(запрос) -> bool:
 	"""Пришёл ли `sid` параметром: в адресе, в форме или в JSON-теле.
@@ -74,7 +72,9 @@ def отклонить_sid_из_запроса() -> None:
 		return
 	security_log.записать("sid_rejected")
 	не_ставить_cookie()
-	raise HTTPException(response=Response(ОТКАЗ_SID, status=400, mimetype="text/plain"))
+	# Язык запроса Frappe выставил до хуков `before_request` (`HTTPRequest`).
+	отказ = frappe._("A session in the request URL isn't accepted. Sign in on the login page.")
+	raise HTTPException(response=Response(отказ, status=400, mimetype="text/plain"))
 
 
 def не_ставить_cookie(response=None, request=None) -> None:

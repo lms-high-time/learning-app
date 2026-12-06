@@ -11,6 +11,7 @@
 from collections import Counter
 
 import frappe
+from frappe import _
 
 from lms_frappe_app.agent_learning.oauth_client import ВЕБ_ЧАТ, ДРУГОЙ_АГЕНТ, агент_клиента
 from lms_frappe_app.install import КЛЮЧ_ЧАТА_ID
@@ -86,6 +87,9 @@ def строки() -> list[dict]:
 	уроков = _уроков_начато({с["user"] for с in строки.values()})
 	for с in строки.values():
 		с["lessons"] = уроков.get((с["user"], с["agent"] == ВЕБ_ЧАТ), 0)
+		# Имя агента — английская константа и ключ сравнения выше; подпись —
+		# на языке пользователя desk (learning-services#879).
+		с["agent"] = _(с["agent"])
 	return sorted(строки.values(), key=lambda с: (с["last_activity"], с["user"], с["agent"]), reverse=True)
 
 

@@ -62,6 +62,11 @@ from frappe.translate import get_translations_from_csv
 		"_список_домашки",
 		"_требовать_доступ_к_курсу",
 		"_курс_урока",
+		# Веб-чат показывает отказ `start_lesson` ученику как есть
+		# (learning-services#879); остальные отказы урока — только агенту.
+		"start_lesson",
+		"_выбрать_урок",
+		"_выбрать_урок_курса",
 	),
 	"agent_learning/doctype/course_allocation/course_allocation.py": None,
 	"agent_learning/doctype/organization_membership/organization_membership.py": None,
@@ -82,6 +87,20 @@ from frappe.translate import get_translations_from_csv
 	"agent_learning/notices.py": None,
 	"agent_learning/homework_notices.py": None,
 	"agent_learning/leave.py": None,
+	# Скрытые пути к человеку (learning-services#879): имя агента на «Агентах
+	# и сессиях», запись на курс в обход методов, `?sid=` в адресе, экран согласия.
+	"agent_learning/oauth_client.py": None,
+	"agent_learning/enrollment_guard.py": None,
+	"session_guard.py": None,
+	"api/consent.py": None,
+}
+#: Модули, где отказ человеку соседствует с отказами оператору — процедуры,
+#: которые запускает администратор, русские по решению владельца. Проверяются
+#: только названные функции, и `_()` с русским msgid — тоже только в них.
+ОТКАЗЫ_ИНТЕРФЕЙСА_В_ФУНКЦИЯХ: dict[str, tuple[str, ...]] = {
+	# Штатный запрос Frappe на выгрузку и удаление данных — через REST
+	# (learning-services#879); `удалить` и `выгрузить` — оператору.
+	"personal_data.py": ("отказать_штатному_запросу",),
 }
 #: Строки с кириллицей, которые не текст для человека: ключи и флаги — одно
 #: слово в нижнем регистре (`@частота("запись")`). Заголовки журнала ошибок —
@@ -146,10 +165,13 @@ def _с_кириллицей(узел: ast.AST) -> bool:
 	)
 
 
-def русские_отказы(исходник: str, функции: tuple[str, ...] | None = None) -> list[str]:
+def русские_отказы(
+	исходник: str, функции: tuple[str, ...] | None = None, msgid_во_всём_модуле: bool = True
+) -> list[str]:
 	"""Русский текст там, где его увидит человек: msgid `_()`, сообщение
 	`Отказ(код, …)` и `frappe.throw(…)`. `функции` — где искать отказы; `_()`
-	с русским msgid ищется во всём модуле."""
+	с русским msgid ищется во всём модуле, а без `msgid_во_всём_модуле` —
+	только в `функции`."""
 	дерево = ast.parse(исходник)
 	области = (
 		[дерево]
@@ -161,9 +183,10 @@ def русские_отказы(исходник: str, функции: tuple[str
 		]
 	)
 	найдено = set()
-	for узел in ast.walk(дерево):
-		if isinstance(узел, ast.Call) and _имя_вызова(узел) == "_" and узел.args and _с_кириллицей(узел.args[0]):
-			найдено.add((узел.lineno, ast.unparse(узел)))
+	for область in [дерево] if msgid_во_всём_модуле else области:
+		for узел in ast.walk(область):
+			if isinstance(узел, ast.Call) and _имя_вызова(узел) == "_" and узел.args and _с_кириллицей(узел.args[0]):
+				найдено.add((узел.lineno, ast.unparse(узел)))
 	for область in области:
 		for узел in ast.walk(область):
 			if not isinstance(узел, ast.Call):
@@ -288,6 +311,31 @@ class UnitTestTranslations(UnitTestCase):
 				if функции is None:
 					self.assertEqual(русские_константы(исходник), [], "текст — _() с английским исходником")
 
+	def test_отказы_в_функциях_с_английским_исходником(self):
+		"""Отказ человеку в модуле с отказами оператору (learning-services#879)."""
+		for имя, функции in ОТКАЗЫ_ИНТЕРФЕЙСА_В_ФУНКЦИЯХ.items():
+			with self.subTest(модуль=имя):
+				исходник = (ПРИЛОЖЕНИЕ / имя).read_text(encoding="utf-8")
+				определены = {
+					узел.name for узел in ast.walk(ast.parse(исходник)) if isinstance(узел, ast.FunctionDef)
+				}
+				self.assertEqual(set(функции) - определены, set(), "функции нет в модуле — поправьте список")
+				self.assertEqual(
+					русские_отказы(исходник, функции, msgid_во_всём_модуле=False),
+					[],
+					"текст — _() с английским исходником",
+				)
+
+	def test_имена_агентов_переведены(self):
+		"""«Веб-чат» и «Другой» — константы-ключи, а переводятся при выводе:
+		`connections.подключения` и отчёт desk (learning-services#879).
+		Литерала `_()` у них нет, и общие ворота их не видят."""
+		from lms_frappe_app.agent_learning.oauth_client import ВЕБ_ЧАТ, ДРУГОЙ_АГЕНТ
+
+		перевод = русские_переводы()
+		имена = [ВЕБ_ЧАТ, ДРУГОЙ_АГЕНТ]
+		self.assertEqual([и for и in имена if КИРИЛЛИЦА.search(и) or not перевод.get(и)], [])
+
 	def test_русские_отказы_находит_литерал_f_строку_и_msgid(self):
 		исходник = (
 			"def метод():\n"
@@ -308,6 +356,19 @@ class UnitTestTranslations(UnitTestCase):
 				"6: 'Нельзя'",
 			],
 		)
+
+	def test_русские_отказы_msgid_только_в_функциях(self):
+		исходник = (
+			"def человеку():\n"
+			'\tfrappe.throw(_("Пишите на почту"))\n'
+			"def оператору():\n"
+			'\tfrappe.throw(_("Только вручную"))\n'
+		)
+		self.assertEqual(
+			русские_отказы(исходник, ("человеку",), msgid_во_всём_модуле=False),
+			["2: _('Пишите на почту')"],
+		)
+		self.assertEqual(len(русские_отказы(исходник, ("человеку",))), 2)
 
 	def test_русские_константы_мимо_ключей_журнала_и_докстрингов(self):
 		исходник = (
