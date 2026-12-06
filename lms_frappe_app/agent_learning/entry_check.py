@@ -20,8 +20,7 @@ import frappe
 СТАТУСЫ = ("done", "declined")
 НЕ_ПРОВЕРЕНО = "unchecked"
 НЕ_ВЫДАНО = "not_offered"
-#: Предел свободного текста итога (`summary`, `learner_correction`, `note`): запись компактная,
-#: не стенограмма.
+#: Предел длины свободного текста итога: `summary`, `learner_correction`, `note`.
 ПРЕДЕЛ_ТЕКСТА = 1000
 #: `prior_ref` в схеме — `Data`, то есть varchar(140).
 ПРЕДЕЛ_ССЫЛКИ = 140

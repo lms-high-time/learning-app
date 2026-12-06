@@ -7,7 +7,7 @@
 
 - **Архив, а не удаление.** Занятия, попытки квиза и их журнал проверки,
   документ курса, заметки по курсу, сдачи домашки и прохождения уроков
-  остаются в базе. Ученик
+  остаются в базе; итог входной проверки — тоже. Ученик
   переносится в `archived_student`, а поле «Ученик» очищается. Все запросы
   учебного потока ищут по ученику и архив не видят сами: первое занятие,
   перенос незакрытых целей, повтор урока, лимит попыток, прогресс, отчёт
@@ -97,6 +97,13 @@ def сбросить_прогресс(ученик: str, курс: str, кто: 
 	свидетельства = frappe.db.count("Agent Competency Event", отбор)
 	frappe.db.set_value("Agent Competency Event", отбор, архив, update_modified=False)
 
+	# Итог входной проверки (learning-services#871) — как прохождения: курс после сброса
+	# начинается заново, и старт урока снова ждёт итога. Уникальный индекс итогов архивное не
+	# ловит — `student` пуст.
+	отбор_проверок = {"student": ученик, "course": курс}
+	проверки = frappe.db.count("Agent Entry Check", отбор_проверок)
+	frappe.db.set_value("Agent Entry Check", отбор_проверок, архив, update_modified=False)
+
 	документы = frappe.get_all(
 		"Agent Student Artifact", filters={"student": ученик, "course": курс}, pluck="name"
 	)
@@ -159,6 +166,7 @@ def сбросить_прогресс(ученик: str, курс: str, кто: 
 		"attempts_archived": len(попытки),
 		"quiz_events_archived": len(события),
 		"competency_events_archived": свидетельства,
+		"entry_checks_archived": проверки,
 		"artifacts_archived": len(документы),
 		"notes_archived": len(заметки),
 		"homework_archived": len(сдачи),

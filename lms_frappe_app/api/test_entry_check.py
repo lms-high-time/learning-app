@@ -157,9 +157,10 @@ class IntegrationTestEntryCheck(IntegrationTestCase):
 				сообщений = len(frappe.local.message_log)
 				with (
 					patch.object(entry_check, "записать", side_effect=исход),
-					patch.object(frappe.db, "rollback"),
+					patch.object(frappe.db, "rollback") as откат,
 				):
 					self.отказ(self.записать(занятие), код)
+				откат.assert_called_once()
 				self.assertEqual(len(frappe.local.message_log), сообщений)
 				self.assertFalse(frappe.db.exists(ПРОВЕРКА, {"student": self.ученик}))
 
