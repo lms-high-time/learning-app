@@ -104,6 +104,8 @@ class IntegrationTestApiIsolation(IntegrationTestCase):
 				self.чужое_занятие, "base-1", "skipped", "isolation-1", task="не моё занятие"
 			),
 			"пересмотр уровня": lambda: student.revise_level(self.чужое_занятие, "base-1", 0, "не моё", "isolation-2"),
+			# Итог входной проверки лёг бы чужому ученику (learning-services#871).
+			"входная проверка": lambda: student.record_entry_check(self.чужое_занятие, "declined"),
 			# Репорт берёт курс и урок из занятия: пропущенный сюда, он
 			# записал бы чужой урок словами не того ученика.
 			"репорт": lambda: student.report_issue(

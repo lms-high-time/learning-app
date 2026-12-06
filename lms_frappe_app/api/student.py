@@ -103,6 +103,11 @@ from lms_frappe_app.api import контракт, текущий_пользова
 #: Схемы с этим ключом нет в уроке занятия (`lesson_diagram`).
 СХЕМА_НЕИЗВЕСТНА = "diagram_unknown"
 НУЖЕН_КВИЗ = "quiz_required"
+#: Входная проверка первого урока курса (learning-services#871).
+ПРОВЕРКА_НЕ_ПРОВЕДЕНА = "entry_check_pending"
+ПРОВЕРКА_ЗАПИСАНА = "entry_check_recorded"
+ПРОВЕРКА_НЕ_НУЖНА = "entry_check_not_needed"
+ПРОВЕРКА_НЕВЕРНА = "entry_check_invalid"
 #: Урок с картой компетенций без квиза (learning-services#809).
 КВИЗА_НЕТ = "quiz_not_used"
 КОМПЕТЕНЦИИ_НЕ_ПРОВЕРЕНЫ = "competencies_open"
@@ -751,6 +756,84 @@ def mark_goal(
 		frappe.db.rollback()
 		raise Отказ(ЗАНЯТО, "Урок сейчас меняет другой запрос — повторите", session=session)
 	return ответ
+
+
+@frappe.whitelist(methods=["POST"])
+@частота("запись")
+@контракт
+def record_entry_check(
+	session: str,
+	status: str,
+	strands=None,
+	summary: str | None = "",
+	learner_correction: str | None = "",
+) -> dict:
+	"""Итог входной проверки первого урока курса — один раз на курс (learning-services#871).
+
+	Правила итога — `entry_check.разобрать`; нити, не выданные агенту (веб-чат), сервер
+	дописывает `unchecked`. Двигает активность занятия, как `mark_goal`, и отдаёт его же
+	следующий шаг. Отказы — до записи. Блокировки — прохождение, затем занятие.
+	"""
+	занятие = _своё_занятие(session)
+	релиз, ключ = _открытое_занятие(занятие)
+	нити = index.нити(релиз)
+	записан = entry_check.записан(занятие.student, занятие.course)
+	первый = index.ключи_уроков(релиз)[0]
+	начат = not записан and ключ == первый and entry_check.курс_начат(занятие.student, занятие.course)
+	состояние = entry_check.состояние(нити, ключ, первый, записан, начат)
+	if состояние == "recorded":
+		raise _итог_уже_записан(session)
+	if состояние == "none":
+		raise Отказ(ПРОВЕРКА_НЕ_НУЖНА, "В этом уроке входной проверки нет", session=session)
+	выдано = [н["key"] for н in entry_check.выданные(нити, bool(занятие.web_chat), нитей_в_вебе())]
+	try:
+		строки = entry_check.разобрать(нити, выдано, status, strands)
+	except ValueError as поле:
+		raise Отказ(
+			ПРОВЕРКА_НЕВЕРНА, "Итог проверки не сходится с нитями урока", field=str(поле), session=session
+		) from None
+	summary, поправка = entry_check.текст(summary), entry_check.текст(learner_correction)
+	if status == "done" and not summary:
+		raise Отказ(
+			ПРОВЕРКА_НЕВЕРНА, "Нужен summary — итог, как его услышал ученик", field="summary", session=session
+		)
+	if длинное := entry_check.длинное(summary, поправка, строки):
+		поле, предел = длинное
+		raise Отказ(
+			ПРОВЕРКА_НЕВЕРНА,
+			f"Итог проверки — компактная запись: {поле} не длиннее {предел} знаков",
+			field=поле,
+			limit=предел,
+			session=session,
+		)
+	try:
+		run = _прохождение_занятия(занятие, ключ)
+		entry_check.записать(занятие, релиз, status, summary, поправка, строки)
+		шаг = _шаг_с_компетенциями(
+			прохождения.следующий_шаг(run, _квиз_обязателен(занятие.student, занятие.course, релиз, ключ)),
+			занятие.student,
+			занятие.course,
+			релиз,
+			ключ,
+		)
+		занятие.отметить_активность()
+	except frappe.QueryDeadlockError:
+		# Why: как у `mark_goal` — прохождение читается с блокировкой, гонку MariaDB стенда
+		# отдаёт взаимоблокировкой; транзакция испорчена.
+		frappe.db.rollback()
+		raise Отказ(ЗАНЯТО, "Урок сейчас меняет другой запрос — повторите", session=session) from None
+	except (frappe.UniqueValidationError, frappe.DuplicateEntryError):
+		# Why: второй итог по курсу, записанный одновременным вызовом, держит только уникальный
+		# индекс (`install.обеспечить_индекс_проверок`).
+		frappe.db.rollback()
+		raise _итог_уже_записан(session) from None
+	return {"status": status, "strands": строки, "next_step": шаг}
+
+
+def _итог_уже_записан(session: str) -> Отказ:
+	return Отказ(
+		ПРОВЕРКА_ЗАПИСАНА, "Итог входной проверки уже записан; поправку ученика — remember", session=session
+	)
 
 
 def _урок_занятия(занятие) -> tuple[str, str]:

@@ -130,6 +130,11 @@ def _без_ответа(нить: dict, источник: str) -> dict:
 	}
 
 
+def текст(значение) -> str:
+	"""Свободный текст итога из параметра метода; не передан — пустая строка."""
+	return str(значение).strip() if значение is not None else ""
+
+
 def длинное(summary: str, поправка: str, строки: list[dict]) -> tuple[str, int] | None:
 	"""Первое поле итога длиннее предела — `(поле, предел)`; все в пределах — `None`."""
 	поля = [("summary", summary, ПРЕДЕЛ_ТЕКСТА), ("learner_correction", поправка, ПРЕДЕЛ_ТЕКСТА)]
@@ -197,6 +202,25 @@ def итог(ученик: str, курс: str) -> tuple[dict, list[dict]] | None
 			for с in строки
 		],
 	)
+
+
+def записать(занятие, релиз: str, статус: str, summary: str, поправка: str, строки: list[dict]) -> None:
+	"""Итог проверки по занятию — строками `разобрать`, с версией релиза и отметкой веб-чата."""
+	frappe.get_doc(
+		{
+			"doctype": ПРОВЕРКА,
+			"student": занятие.student,
+			"course": занятие.course,
+			"session": занятие.name,
+			"release": релиз,
+			"release_version": frappe.db.get_value("Agent Course Release", релиз, "version"),
+			"status": статус,
+			"web_chat": 1 if занятие.web_chat else 0,
+			"summary": summary,
+			"learner_correction": поправка,
+			"strands": [{**с, "misconceptions": json.dumps(с["misconceptions"])} for с in строки],
+		}
+	).insert(ignore_permissions=True)
 
 
 def записан(ученик: str, курс: str) -> bool:

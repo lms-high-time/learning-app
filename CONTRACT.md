@@ -1509,6 +1509,36 @@ true`; при `false` ключа нет. **Пакет агента отдаёт 
 — урок снят из действующего релиза; `busy` (с `session`) — прохождение в эту
 минуту меняет другой запрос: ничего не записано, вызов стоит повторить.
 
+## `lms_frappe_app.api.student.record_entry_check`
+
+Итог входной проверки первого урока курса — один раз на курс
+(learning-services#871). Двигает активность занятия, как `mark_goal`.
+
+**Параметры:** `session`; `status` — `done` или `declined`; `strands` — список
+`{strand, level, source, prior_ref, note, misconceptions}` по выданным нитям:
+`level` — `solid`, `partial`, `weak` или `unchecked`; `source` — `asked` или
+`prior` (тогда нужен `prior_ref`); `misconceptions` — ключи заблуждений нити.
+При `done` нужны все выданные нити. `summary` — обязателен при `done`;
+`learner_correction` (необязателен). `summary`, `learner_correction` и `note` —
+до 1000 знаков, `prior_ref` — до 140.
+
+```json
+{ "ok": true, "data": {
+  "status": "done",
+  "strands": [ { "strand": "EC1", "text": "…", "level": "partial", "source": "asked",
+                 "prior_ref": "", "note": "…", "misconceptions": [ "M1" ] } ],
+  "next_step": { "kind": "goal", "objective": "l-1-D1", "goal": "term:T1", "title": "…" } } }
+```
+
+`strands` — по всем нитям релиза в порядке автора: невыданная нить —
+`unchecked` с `source: not_offered`, пропущенная при `declined` — `unchecked`
+с `source: asked`. `next_step` — как у `mark_goal`.
+
+**Отказы** — все до записи: те же, что у `mark_goal`, для занятия;
+`entry_check_recorded` — итог по курсу уже записан; `entry_check_not_needed` —
+в уроке занятия проверки нет; `entry_check_invalid` (с `field`; у длинного
+текста — и `limit`); `busy`.
+
 ## `lms_frappe_app.api.student.my_competencies`
 
 Карта компетенций ученика: с `course` — по курсу (learning-services#810),

@@ -25,7 +25,12 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from lms_frappe_app.tests.release_sample import добавить_главу, пример_релиза, релиз_двух_целей
+from lms_frappe_app.tests.release_sample import (
+	добавить_главу,
+	пример_релиза,
+	релиз_двух_целей,
+	с_входной_проверкой,
+)
 from lms_frappe_app.tests.sample_data import (
 	добавить_в_организацию,
 	курс_из_релиза,
@@ -265,6 +270,12 @@ from lms_frappe_app.testing import сколько_запросов
 	# ссылки на свидетельство (`credited_by`) и событие засчёта, без отметки активности; что
 	# дальше — следующий урок, пустые блоки, домашка.
 	"complete_lesson_credited": 75,
+	# Итог входной проверки (learning-services#871), две нити: занятие, релиз и ключ урока, доступ —
+	# четыре выборки; нити релиза, есть ли итог, ключи уроков, начат ли курс; прохождение с
+	# блокировкой и двумя таблицами строк, релиз при сверке; версия релиза, ссылка на занятие,
+	# вставка итога и по вставке на нить; шаг — есть ли вопросы, политика квиза (три) и, раз квиз
+	# обязателен, карта компетенций урока; активность занятия.
+	"record_entry_check": 26,
 }
 
 
@@ -591,6 +602,32 @@ class IntegrationTestQueryBudget(IntegrationTestCase):
 		self._ворота(
 			"request_quiz",
 			lambda: self.assertTrue(student.request_quiz(занятие)["ok"]),
+			прогреть=False,
+			остудить=index.сбросить_кэш_карт,
+		)
+
+	def test_бюджет_record_entry_check(self):
+		"""Итог по свежему занятию первого урока курса с двумя нитями. Прогрев — такой же итог
+		другого курса: итог один на курс."""
+		нити = [{"strand": ключ, "level": "solid", "source": "asked"} for ключ in ("EC2", "EC1")]
+
+		def занятие() -> str:
+			frappe.set_user("Administrator")
+			релиз = с_входной_проверкой(пример_релиза(f"qb-ec-{frappe.generate_hash(length=8)}"))
+			курс, _ = курс_из_релиза(релиз=релиз)
+			self._назначить(курс)
+			frappe.set_user(self.ученик)
+			return student.start_lesson(lesson=урок_релиза(курс, "l-1"))["data"]["session"]
+
+		def записать(занятие: str) -> None:
+			ответ = student.record_entry_check(занятие, "done", нити, summary="Итог")
+			self.assertTrue(ответ["ok"], ответ)
+
+		записать(занятие())
+		измеряемое = занятие()
+		self._ворота(
+			"record_entry_check",
+			lambda: записать(измеряемое),
 			прогреть=False,
 			остудить=index.сбросить_кэш_карт,
 		)
