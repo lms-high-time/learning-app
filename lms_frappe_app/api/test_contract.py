@@ -678,6 +678,7 @@ class IntegrationTestContractExamples(IntegrationTestCase):
 
 		старт = self.сверить("student.start_lesson", student.start_lesson(lesson=урок))
 		self.assertEqual(старт["entry_check"]["status"], "pending")
+		self.assertEqual(set(старт["entry_check"]), {"status", "strands", "prior"})
 		self.сверить_отказ(
 			"student.mark_goal",
 			student.mark_goal(session=старт["session"], goal="term:T1", status="done", evidence="Сам"),
@@ -692,6 +693,10 @@ class IntegrationTestContractExamples(IntegrationTestCase):
 		)
 		старт = self.сверить("student.start_lesson", student.start_lesson(lesson=урок))
 		self.assertEqual(старт["entry_check"]["status"], "done")
+		self.assertEqual(
+			set(старт["entry_check"]),
+			{"status", "recorded_at", "release_version", "summary", "learner_correction", "strands"},
+		)
 		frappe.set_user(self.куратор)
 		self.сверить("authoring.entry_check_summary", authoring.entry_check_summary(course=курс))
 

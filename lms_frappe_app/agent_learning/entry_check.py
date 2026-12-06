@@ -306,7 +306,7 @@ def сводка(итоги: list[dict], строки: list[dict], нити: lis
 	релиза в порядке автора — сколько строк на каждом уровне и сколько раз отмечено каждое
 	заблуждение нити. Строки нитей и заблуждений, которых в релизе уже нет, в разбивку не идут.
 
-	`итоги` — `{name, status}`, `строки` — `{parent, strand, level, misconceptions}`.
+	`итоги` — `{name, status}`, `строки` — `{strand, level, misconceptions}` этих итогов.
 	"""
 	по_нитям = {}
 	for н in нити:
@@ -321,7 +321,7 @@ def сводка(итоги: list[dict], строки: list[dict], нити: lis
 			continue
 		нить[с["level"]] += 1
 		for з in с["misconceptions"]:
-			if з in нить["misconceptions"]:
+			if isinstance(з, str) and з in нить["misconceptions"]:
 				нить["misconceptions"][з] += 1
 	return {
 		"records": len(итоги),
@@ -343,8 +343,9 @@ def _заблуждения_по_порядку(нить: dict) -> list[str]:
 
 
 def итоги_курса(курс: str) -> tuple[list[dict], list[dict]]:
-	"""Итоги курса для `сводка`: живые итоги и их строки — по выборке. Архивные (после сброса
-	прогресса, ученик стёрт) не входят: они относятся к прохождению курса, которое начато заново."""
+	"""Итоги курса для `сводка`: живые итоги (`name`, `status`) и строки их нитей (`strand`, `level`,
+	`misconceptions`) — по выборке. Архивные (после сброса прогресса, ученик стёрт) не входят: они
+	относятся к прохождению курса, которое начато заново."""
 	итоги = frappe.get_all(
 		ПРОВЕРКА, filters={"course": курс, "student": ("is", "set")}, fields=["name", "status"]
 	)
@@ -353,6 +354,6 @@ def итоги_курса(курс: str) -> tuple[list[dict], list[dict]]:
 	строки = frappe.get_all(
 		НИТЬ,
 		filters={"parenttype": ПРОВЕРКА, "parent": ("in", [и.name for и in итоги])},
-		fields=["parent", "strand", "level", "misconceptions"],
+		fields=["strand", "level", "misconceptions"],
 	)
 	return итоги, [{**с, "misconceptions": _список(с.misconceptions)} for с in строки]

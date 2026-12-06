@@ -9,7 +9,7 @@ from frappe.tests import IntegrationTestCase
 from lms_frappe_app.agent_learning import release_quiz
 from lms_frappe_app.agent_learning.releases import service as релизы
 from lms_frappe_app.agent_learning.runs import service as прохождения
-from lms_frappe_app.api import admin, student
+from lms_frappe_app.api import admin, authoring, student
 from lms_frappe_app.tests.release_sample import пример_релиза, релиз_двух_целей, с_входной_проверкой
 from lms_frappe_app.tests.sample_data import (
 	раздел,
@@ -315,12 +315,18 @@ class IntegrationTestResetProgressRelease(IntegrationTestCase):
 		итог = frappe.db.get_value(
 			"Agent Entry Check", {"archived_student": self.ученик, "course": курс}, ["student", "archived_at"]
 		)
+		self.assertIsNotNone(итог)
 		self.assertIsNone(итог[0])
 		self.assertIsNotNone(итог[1])
+		self.assertEqual(authoring.entry_check_summary(course=курс)["data"]["records"], 0, "архив не считается")
 
 		зачислить_на_курс(self.ученик, курс)
 		frappe.set_user(self.ученик)
-		self.assertEqual(student.start_lesson(lesson=урок)["data"]["entry_check"]["status"], "pending")
+		старт = student.start_lesson(lesson=урок)["data"]
+		self.assertEqual(старт["entry_check"]["status"], "pending")
+		# Архивный итог уникальный индекс не занимает: у него ученик NULL.
+		self.assertTrue(student.record_entry_check(старт["session"], "declined")["ok"])
+		self.assertEqual(frappe.db.count("Agent Entry Check", {"course": курс}), 2)
 
 	def test_после_записи_заново_занятие_первое_и_попытки_полные(self):
 		frappe.set_user(self.ученик)

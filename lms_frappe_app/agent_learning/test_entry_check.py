@@ -226,8 +226,8 @@ class TestБлоки(UnitTestCase):
 
 class TestСводка(UnitTestCase):
 	def test_сводка(self):
-		def с(родитель: str, ключ: str, уровень: str, *заблуждения) -> dict:
-			return {"parent": родитель, "strand": ключ, "level": уровень, "misconceptions": list(заблуждения)}
+		def с(итог: str, ключ: str, уровень: str, *заблуждения) -> dict:
+			return {"strand": ключ, "level": уровень, "misconceptions": list(заблуждения)}
 
 		итоги = [
 			{"name": "a", "status": "done"},
@@ -238,8 +238,8 @@ class TestСводка(UnitTestCase):
 			с("a", "EC2", "weak", "M1"),
 			с("a", "EC1", "solid"),
 			с("b", "EC2", "unchecked"),
-			# Заблуждения нет в действующем релизе — не считается.
-			с("c", "EC2", "partial", "M1", "M9"),
+			# Заблуждения нет в действующем релизе или ключ не строка — не считается.
+			с("c", "EC2", "partial", "M1", "M9", ["M1"]),
 			# Нити нет в действующем релизе — итог в `records`, а в разбивке её нет.
 			с("c", "EC9", "weak"),
 		]
