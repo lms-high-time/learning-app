@@ -453,7 +453,7 @@ class IntegrationTestEnrollmentWrites(IntegrationTestCase):
 			)
 			self.assertEqual(len(ответ["failed_docs"]), 2)
 			# Вставка упала на правиле, а не по посторонней причине.
-			self.assertIn(enrollment_guard.ОТКАЗ, ответ["failed_docs"][1]["exc"])
+			self.assertIn(enrollment_guard.текст_отказа(), ответ["failed_docs"][1]["exc"])
 
 		frappe.set_user("Administrator")
 		self.assertFalse(frappe.db.exists(ЗАЧИСЛЕНИЕ, {"member": self.ученик, "course": курс}))

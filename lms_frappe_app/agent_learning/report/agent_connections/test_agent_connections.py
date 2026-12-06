@@ -3,6 +3,7 @@
 from unittest.mock import patch
 
 import frappe
+from frappe import _
 from frappe.tests import IntegrationTestCase, UnitTestCase
 from frappe.utils import add_to_date, now_datetime
 
@@ -136,7 +137,7 @@ class IntegrationTestAgentConnections(IntegrationTestCase):
 			(чат, 1),
 		):
 			self.токен(клиент, выдан)
-		курс, _ = курс_из_релиза()
+		курс = курс_из_релиза()[0]
 		уроки = [урок_релиза(курс, ключ) for ключ in ("l-1", "l-2")]
 		# Через агентов — два разных урока, один из них дважды; в веб-чате — один.
 		for урок in (*уроки, уроки[0]):
@@ -147,10 +148,10 @@ class IntegrationTestAgentConnections(IntegrationTestCase):
 		self.assertEqual(
 			self.строки(клиент_чата=чат),
 			[
-				(ВЕБ_ЧАТ, "Cenda Web Chat", 1, self.назад(1), self.назад(1), 1),
+				(_(ВЕБ_ЧАТ), "Cenda Web Chat", 1, self.назад(1), self.назад(1), 1),
 				("Claude", "Claude 2", 2, self.назад(50), self.назад(2), 2),
-				(ДРУГОЙ_АГЕНТ, "Свой агент", 1, self.назад(10), self.назад(3), 2),
-				(ДРУГОЙ_АГЕНТ, "Чужой агент", 1, self.назад(9), self.назад(4), 2),
+				(_(ДРУГОЙ_АГЕНТ), "Свой агент", 1, self.назад(10), self.назад(3), 2),
+				(_(ДРУГОЙ_АГЕНТ), "Чужой агент", 1, self.назад(9), self.назад(4), 2),
 				("ChatGPT", "ChatGPT", 1, self.назад(40), self.назад(5), 2),
 			],
 		)

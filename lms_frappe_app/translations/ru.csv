@@ -9,7 +9,9 @@ A note key is required,Ключ заметки обязателен
 A note with this key already exists: replace it with a separate call without new_only,Заметка с этим ключом уже есть: замена — отдельным вызовом без new_only
 "A program on this computer ({0}) will get access. Only allow it if you started the connection yourself, for example, in Claude Code.","Доступ получит программа на&nbsp;этом компьютере ({0}). Разрешайте, только если сами запустили её подключение&nbsp;— например, в&nbsp;Claude&nbsp;Code."
 A relative due date needs a number of days greater than zero,Относительному сроку нужно число дней больше нуля
+A session in the request URL isn't accepted. Sign in on the login page.,Сессия в адресе запроса не принимается: войдите через страницу входа.
 A short summary of the course for search results.,Краткое описание курса для результатов поиска.
+A staff account is closed by an administrator: email {0},Учётную запись сотрудника закрывает администратор: напишите на {0}
 A team with this name already exists,Команда с таким названием уже есть
 About this course,О курсе
 Accept and continue,Принять и продолжить
@@ -41,6 +43,7 @@ Allow users to enroll in this batch on their own.,Разрешить польз�
 Allow users to view their past quiz attempts.,Разрешить пользователям просматривать свои прошлые попытки прохождения теста.
 Also teaching,Также преподают
 An answer can have at most {0} files,В ответе не больше {0} файлов
+Another request is changing this lesson right now. Please try again.,Урок сейчас меняет другой запрос — повторите
 Another request is changing this submission right now — please try again,Сдачу сейчас меняет другой запрос — повторите
 Another request is saving this submission right now — please try again,Сдачу сейчас сохраняет другой запрос — повторите
 Another request is writing notes right now — please try again,Заметки сейчас пишет другой запрос — повторите
@@ -143,6 +146,7 @@ Course creator,Автор курса
 Course description,Описание курса
 Course details,Сведения о курсе
 Course editor,Редактор курса
+Course enrollment can only be changed through the platform's own methods,Запись на курс меняется только методами платформы
 Course not found,Курс не найден
 Course or Batch is required to issue a certificate.,"Чтобы выдать сертификат, нужно указать курс или поток."
 Course overview,Обзор курса
@@ -384,6 +388,8 @@ Only image data is allowed in quiz answers.,В ответах на тест мо
 Only show assignments from the current course,Показывать только задания текущего курса
 Only show batches that offer a certificate,Показывать только потоки с сертификатом
 Only show courses that offer a certificate,Показывать только курсы с сертификатом
+"Only the user can give consent, on the consent screen",Согласие даётся только самим пользователем на экране согласия
+"Only the user can report their age, on the consent screen",Сообщить о возрасте может только сам пользователь на экране согласия
 "Only the user themselves can do this, on the “Agents and sessions” page",Это может сделать только сам пользователь на странице «Агенты и сессии»
 Only {0} file is allowed.,Можно загружать только файлы {0}.
 Open the homework,Открыть задание
@@ -397,6 +403,7 @@ Organization Course,Курс команды
 Organization Invite,Приглашение в команду
 Organization Manager,Ведущий команды
 Organization Membership,Участие в команде
+Other agent,Другой
 Other sessions ended: {0}.,Другие сессии завершены: {0}.
 "Oversee all users, content, and system settings","Контроль всех пользователей, контента и настроек системы"
 Paid certificate,Платный сертификат
@@ -548,6 +555,7 @@ The homework “{0}” is due soon,Скоро срок домашнего зад
 The homework “{0}” needs changes,Домашнее задание «{0}» — на доработку
 The instructor has left a comment on your assignment {0},Инструктор оставил комментарий к вашему заданию {0}
 The last day to schedule your evaluation is {0}.,"Последний день, чтобы записаться на оценку, — {0}."
+The lesson channel must be agent or web,Канал занятия — agent или web
 The name must be 2 to 140 characters long,Название — от 2 до 140 знаков
 The new Terms of Use and Privacy Policy are now in effect.,Действуют новые Условия использования и Политика конфиденциальности.
 The new Terms of Use and Privacy Policy take effect on {0}.,С {0} действуют новые Условия использования и Политика конфиденциальности.
@@ -569,6 +577,8 @@ The team must keep at least one admin,У команды должен остат�
 The team “{1}” has assigned you the course “{0}”.,Команда «{1}» назначила вам курс «{0}».
 The team “{1}” has assigned you the course “{0}”. Due date: {2}.,Команда «{1}» назначила вам курс «{0}». Срок — {2}.
 The value must be text,Значение — текст
+There are no unfinished lessons left,Незакрытых уроков не осталось
+There are no unfinished lessons left in this course,В этом курсе незакрытых уроков не осталось
 There were no other sessions.,Других сессий не было.
 There's no such course assignment,Такого назначения нет
 There's no such lesson,Такого урока нет
@@ -596,6 +606,7 @@ This homework is submitted as files,Это задание сдаётся фай�
 This homework is submitted as text,Это задание сдаётся текстом
 This homework isn't part of the assigned course,Это задание не из курса назначения
 This lesson has no homework,У этого урока нет домашнего задания
+This lesson isn't in the course's current release,Урок не из действующего релиза курса
 This link has already been used or is invalid,Ссылка уже использована или недействительна
 This link has expired,Ссылка устарела
 This link is invalid or has been revoked,Ссылка недействительна или отозвана
@@ -622,8 +633,10 @@ This video's codec can't be played in browsers (e.g. HEVC/H.265). Please upload 
 "This write changes filled-in values or deletes rows — that's an edit, not fill-only","Запись меняет заполненное или удаляет строки — это правка, а не дописывание"
 Time per week,Время в неделю,Learner profile
 Title cannot be empty.,Заголовок не может быть пустым.
+"To continue, confirm your age and accept the terms","Чтобы продолжить, подтвердите возраст и примите условия"
 "To continue, confirm your age and accept the terms.","Чтобы продолжить, подтвердите возраст и примите условия."
 "To end this session, use “Log out”",Эту сессию завершает «Выйти»
+"To get a copy of your data or delete your account, email {0}",Копию данных и удаление аккаунта запрашивают письмом на {0}
 Too many attempts. Wait a moment and try again.,Слишком много попыток. Подождите и попробуйте снова.
 Too many calls in a row — try again in {0} seconds,Слишком много вызовов подряд — повторите через {0} с
 Too many incorrect attempts. Try again in a few minutes,Слишком много неверных попыток. Попробуйте через несколько минут
@@ -660,6 +673,7 @@ Watch Time (mins),Время просмотра (мин)
 We received a request to reset the password for your account. Click the button below to set a new password.,"Мы получили запрос на смену пароля от вашего аккаунта. Нажмите кнопку ниже, чтобы задать новый пароль."
 We'll email you a link to set it.,"Пришлём на почту ссылку, по которой его можно задать."
 We've updated our terms,Мы обновили условия
+Web chat,Веб-чат
 Welcome to {0},Добро пожаловать в {0}
 Welcome! Please sign in to continue.,"Войдите, чтобы продолжить."
 What are you using today to manage learning?,Чем вы сейчас пользуетесь для организации обучения?

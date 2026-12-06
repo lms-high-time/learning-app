@@ -51,6 +51,10 @@ class IntegrationTestConnectionsPage(IntegrationTestCase):
 		with self.subTest("агент и кнопка отключения"):
 			self.assertIn("Подключённые агенты", html)
 			self.assertIn(f'data-disconnect="{отпечаток(клиент, семья)}"', html)
+		with self.subTest("незнакомый агент — «Другой» на языке страницы"):
+			# Имя — английская константа, переводится при выводе (learning-services#879).
+			self.assertIn("<strong>Другой</strong>", html)
+			self.assertIn('data-name="Другой"', html)
 		with self.subTest("имя агента экранировано"):
 			self.assertIn("&lt;img src=x", html)
 			self.assertNotIn(чужое_имя, html)
@@ -72,5 +76,7 @@ class IntegrationTestConnectionsPage(IntegrationTestCase):
 			self.assertIn("<h1>Agents and sessions</h1>", html)
 			self.assertIn('<h2 id="agents-title" tabindex="-1">Connected agents</h2>', html)
 			self.assertIn("End all except this one", html)
+			self.assertIn("<strong>Other agent</strong>", html)
+			self.assertIn('data-name="Other agent"', html)
 			self.assertIn('"no_agents": "No connected agents."', html)
 			self.assertIn(f"connected {languages.дата_время(now_datetime(), 'en')[:6]}", html)

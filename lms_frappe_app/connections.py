@@ -127,6 +127,8 @@ def подключения(пользователь: str) -> list[dict]:
 	"""Подключённые агенты пользователя, свежие вперёд — для страницы.
 
 	`app_name` — имя, которым клиент назвал себя сам: шаблон его экранирует.
+	`agent` — на языке запроса: «Веб-чат» и «Другой» — английские константы
+	`oauth_client`, перевод — в `ru.csv` (learning-services#879).
 	"""
 	connection_tokens = _подключения(пользователь)
 	имена_клиентов = {connection_token["client"] for connection_token in connection_tokens.values()}
@@ -147,7 +149,7 @@ def подключения(пользователь: str) -> list[dict]:
 		строки.append(
 			{
 				"id": ключ,
-				"agent": агент,
+				"agent": _(агент),
 				"app_name": клиент.app_name or "",
 				"site": сайт_клиента(имя_клиента),
 				"web_chat": агент == ВЕБ_ЧАТ,

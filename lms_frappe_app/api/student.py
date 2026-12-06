@@ -381,7 +381,7 @@ def start_lesson(
 	"""
 	ученик = текущий_пользователь()
 	if channel not in КАНАЛЫ:
-		raise Отказ(НЕИЗВЕСТНЫЙ_КАНАЛ, "Канал занятия — agent или web", channel=channel)
+		raise Отказ(НЕИЗВЕСТНЫЙ_КАНАЛ, _("The lesson channel must be agent or web"), channel=channel)
 	lesson = lesson or (
 		_выбрать_урок_курса(ученик, course)
 		if course
@@ -412,7 +412,10 @@ def start_lesson(
 	урок = index.урок_по_записи(релиз, lesson) if релиз else None
 	if not урок:
 		raise Отказ(
-			КУРС_НЕ_В_РЕЛИЗЕ, "Урок не из действующего релиза курса", course=курс, lesson=lesson
+			КУРС_НЕ_В_РЕЛИЗЕ,
+			_("This lesson isn't in the course's current release"),
+			course=курс,
+			lesson=lesson,
 		)
 	ключ = урок.lesson_key
 
@@ -429,7 +432,9 @@ def start_lesson(
 		# MariaDB стенда отдаёт взаимоблокировкой (снимочная изоляция), и
 		# транзакция уже испорчена — откат и отказ «повторите», а не 500.
 		frappe.db.rollback()
-		raise Отказ(ЗАНЯТО, "Урок сейчас меняет другой запрос — повторите", lesson=lesson)
+		raise Отказ(
+			ЗАНЯТО, _("Another request is changing this lesson right now. Please try again."), lesson=lesson
+		)
 
 	# Отметка при любом веб-вызове, а не только при создании: иначе урок,
 	# начатый своим агентом, продолжался бы в веб-чате вне счёта.
@@ -2771,7 +2776,7 @@ def _выбрать_урок(ученик: str, организация: str | No
 	"""Урок, который продолжать, — первый из `_кандидаты`."""
 	кандидаты = _кандидаты(ученик, организация)
 	if not кандидаты:
-		raise Отказ(НЕЧЕГО_УЧИТЬ, "Незакрытых уроков не осталось")
+		raise Отказ(НЕЧЕГО_УЧИТЬ, _("There are no unfinished lessons left"))
 	return кандидаты[0]["lesson"]["id"]
 
 
@@ -2900,7 +2905,7 @@ def _выбрать_урок_курса(ученик: str, курс: str) -> str
 	_требовать_доступ_к_курсу(ученик, курс)
 	следующий = _следующий_урок(ученик, курс)
 	if not следующий:
-		raise Отказ(НЕЧЕГО_УЧИТЬ, "В этом курсе незакрытых уроков не осталось", course=курс)
+		raise Отказ(НЕЧЕГО_УЧИТЬ, _("There are no unfinished lessons left in this course"), course=курс)
 	return следующий["id"]
 
 
