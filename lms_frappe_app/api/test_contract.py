@@ -33,7 +33,7 @@ from lms_frappe_app.agent_learning.releases import schema as схема_рели
 from lms_frappe_app.agent_learning.releases import service as релизы
 from lms_frappe_app.api import analytics, authoring, manager, public, review, student
 from lms_frappe_app.tests.catalog_sample import поверх_опубликованного, пример_каталога
-from lms_frappe_app.tests.release_sample import пример_релиза, с_каталогом_компетенций
+from lms_frappe_app.tests.release_sample import пример_релиза, с_входной_проверкой, с_каталогом_компетенций
 from lms_frappe_app.tests.sample_data import (
 	добавить_в_организацию,
 	политика_по_умолчанию,
@@ -314,6 +314,7 @@ class IntegrationTestContractExamples(IntegrationTestCase):
 		курс_релиза = self._опубликовать_релиз()
 		репорт, сдача = self._пройти_курс(курс, уроки, курс_релиза)
 		self._посмотреть_прохождения(курс_релиза)
+		self._пройти_входную_проверку()
 		self._разобрать_репорт(курс_релиза, репорт)
 		self._посмотреть_отчёты()
 		self._проверить_домашку(сдача, уроки[0])
@@ -661,6 +662,38 @@ class IntegrationTestContractExamples(IntegrationTestCase):
 			authoring.audit_evidence(event=выборка[0]["event"], conclusion="sufficient"),
 		)
 		frappe.set_user(self.куратор)
+
+	# --- входная проверка (learning-services#871) ---
+
+	def _пройти_входную_проверку(self) -> None:
+		"""Курс со своим релизом с нитями: `пример_релиза` нитей не несёт, и остальной поток их не
+		видит. Ожидание и итог в `start_lesson`, отказ отметки до итога, запись итога, сводка автору."""
+		frappe.set_user(self.куратор)
+		релиз = с_входной_проверкой(пример_релиза(f"contract-ec-{self.суффикс}"))
+		курс = authoring.publish_release(release=релиз, instructors=[self.куратор])["data"]["course"]
+		frappe.set_user("Administrator")
+		зачислить_на_курс(self.ученик, курс)
+		frappe.set_user(self.ученик)
+		урок = урок_релиза(курс, "l-1")
+
+		старт = self.сверить("student.start_lesson", student.start_lesson(lesson=урок))
+		self.assertEqual(старт["entry_check"]["status"], "pending")
+		self.сверить_отказ(
+			"student.mark_goal",
+			student.mark_goal(session=старт["session"], goal="term:T1", status="done", evidence="Сам"),
+			"entry_check_pending",
+		)
+		нити = [{"strand": н["key"], "level": "solid", "source": "asked"} for н in старт["entry_check"]["strands"]]
+		self.сверить(
+			"student.record_entry_check",
+			student.record_entry_check(
+				session=старт["session"], status="done", strands=нити, summary="Знает основы"
+			),
+		)
+		старт = self.сверить("student.start_lesson", student.start_lesson(lesson=урок))
+		self.assertEqual(старт["entry_check"]["status"], "done")
+		frappe.set_user(self.куратор)
+		self.сверить("authoring.entry_check_summary", authoring.entry_check_summary(course=курс))
 
 	# --- репорт: разбор и итог ---
 

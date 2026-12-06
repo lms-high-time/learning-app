@@ -130,8 +130,9 @@ POST-методы (`homework`, `my_homework`) предела не имеют; в
 `Agent Learning Settings`, раздел «Пределы записи ученика»:
 
 - `student_writes_per_minute` (по умолчанию 60) — вызовов в минуту на каждый
-  метод записи: заметки, отметки пунктов, документ курса, репорты, занятие
-  и квиз, пространство, ходы сценария, запись на курс, согласие, вступление
+  метод записи: заметки, отметки пунктов, итог входной проверки
+  (`record_entry_check`), документ курса, репорты, занятие и квиз,
+  пространство, ходы сценария, запись на курс, согласие, вступление
   в организацию по приглашению и её создание (`team.accept_invite`,
   `team.create_organization`);
 - `state_saves_per_minute` (по умолчанию 600) — `save_chat_state` и
@@ -254,6 +255,7 @@ AVIF), иначе HTTP 417; приватный — любой разрешённ
 | Уровни по карте компетенций (`org_report`, `student_detail` — `competencies`)⁶ | — | — | — | пространство, только уровни по назначенным курсам | — | — | все¹ |
 | Сводка по карте компетенций без имён (`competency_summary`) | — | — | — | — | свои курсы³ | все | все |
 | Журнал карты компетенций — тексты свидетельств (`Agent Competency Event`), аудит (`audit_sample`, `audit_evidence`) | — | — | — | — | — | все, Desk⁴ | все, Desk⁴ |
+| Итог входной проверки (`Agent Entry Check`): уровни по нитям, заметки, итог словами ученика⁹ | — | свой, агенту в `start_lesson`; итоги других курсов — в ожидании проверки | как ученик | как ученик, чужих — нет | свой; по курсу — сводка без имён (`entry_check_summary`), свои курсы³ | свой; сводка — все курсы; записи — Desk⁴, только чтение | свой; сводка — все курсы; записи — Desk⁴, только чтение |
 | Сброс прогресса ученика (`reset_student_progress`) | — | — | — | — | свои курсы³ | все | все |
 | Подключения агентов и сессии браузера (`/connections`) | — | свои, из браузера | свои | свои | свои | свои | свои |
 | Организации, приглашения с их токенами, уведомления о назначениях (`Learning Organization`, `Organization Invite`, `Allocation Notice`) | — | — | — | методами команды — своя | — | все, Desk⁴ | все, Desk⁴ |
@@ -278,6 +280,11 @@ Frappe такие поля из выборки убирает.
 курс и версия подтверждения, — и курсы витрины, которые ему подсказаны.
 Чужих записей, исходов и сводок по другим ученикам в этих ответах нет
 (learning-services#827).
+
+⁹ Итог пишет только `record_entry_check` — агент ученика по своему занятию;
+записанный итог не меняется ни у кого (learning-services#871). Сводка автору —
+только счёт по уровням и заблуждениям, без учеников, `summary`,
+`learner_correction` и заметок. Руководителю итог не отдаёт ни один метод.
 
 ⁸ Названия и описания компетенций карты курса на витрине видны всем в
 `course_map` (`competencies`): `title` и `description` из последнего выпуска
@@ -1210,6 +1217,7 @@ learning-services#405).
 | `quiz` | обязательные пункты закрыты (`done` или `planned`), у урока есть вопросы, квиз обязателен | — |
 | `competencies` | обязательные закрыты, у урока цели по компетенциям, и не каждая проверена (learning-services#809) | `competencies` — `{competency, target, title}`, как в отказе `competencies_open` у `complete_lesson` |
 | `complete` | обязательные закрыты, а вопросов нет или квиз не обязателен; у урока с картой — и каждая компетенция проверена | — |
+| `entry_check` | только у `start_lesson`: курс ждёт итога входной проверки (`entry_check.status: pending`) — шаг заменяет любой другой | — |
 
 Урок пройден — `next_step: null`. Фразу для агента складывает потребитель
 контракта (CONTRIBUTING.md, «готовые тексты для агента»).
@@ -1355,6 +1363,65 @@ true`; при `false` ключа нет. **Пакет агента отдаёт 
 
 Занятие пишет в журнал событие «указания выданы» — пакет агента выдан.
 
+**Входная проверка** (learning-services#871). У курса, в релизе которого есть
+нити входной проверки (`agent.entry_check.strands`, раздел «Релиз курса»),
+`start_lesson` отдаёт `entry_check`; у курса без нитей ключа нет. Пока курс не
+начат — ни одного урока с отметкой пункта или пройденного — и итога нет,
+проверка ждёт итога на **любом** уроке курса, который ученик открыл:
+`entry_check.status: pending` и `next_step: { "kind": "entry_check" }`, а
+`mark_goal`, `request_quiz` и `complete_lesson` по урокам курса отказывают
+`entry_check_pending`. Итог пишет `record_entry_check`; отказ ученика — тот же
+вызов со `status: declined`. Курс, начатый до появления нитей, проверки не
+ждёт — ключа нет. Записанный итог приходит на каждом уроке курса. Сброс
+прогресса уносит итог в архив, и курс снова ждёт проверки.
+
+```json
+{ "ok": true, "data": {
+  "session": "sess-01H…", "space": "org-1",
+  "lesson": { "id": "lesson-1", "key": "l-1", "…": "…" }, "course_promise": "…",
+  "start": { "opening": "first_in_course", "last_session_at": null },
+  "lesson_map": [], "next_step": { "kind": "entry_check" }, "resume_from": null,
+  "directive": "…", "material": "…", "section_hints": {}, "diagrams": [],
+  "competencies": [], "competency_queue": [],
+  "course_frame": { "frame": "…" },
+  "history": { "lessons": [], "notes": { "by_key": {}, "other": [] } },
+  "closed_reports": [], "artifact_blocks": [],
+  "quiz": { "required": true, "pass_threshold": 0.7, "attempts_left": 3 },
+  "signals": [], "homework": null, "previous_homework": null,
+  "entry_check": { "status": "pending",
+    "strands": [ { "key": "EC1", "text": "Отличает проект от операционной работы",
+                   "strong": "…", "weak": { "text": "…",
+                     "misconceptions": [ { "key": "M1", "text": "…" } ] },
+                   "lessons": [ "l-1", "l-3" ] } ],
+    "prior": [ { "course": "course-risks", "course_title": "Риски проекта",
+                 "recorded_at": "2026-09-01T13:05:00", "status": "done", "summary": "…",
+                 "strands": [ { "text": "…", "level": "partial", "note": "…" } ] } ] } } }
+```
+
+Ожидание (`pending`): `strands` — нити релиза в порядке автора, как их
+написал автор (`key`, `text`, `strong`, `weak` — `text` и `misconceptions`
+`{key, text}`, `lessons` — ключи уроков, где нить разбирается); в веб-чате —
+только первые `entry_check_web_strands` из `Agent Learning Settings` (по
+умолчанию 3) — по отметке веб-чата на занятии, а не по каналу вызова.
+`prior` — итоги ученика по другим курсам, пять последних, свежие вперёд:
+`course`, `course_title`, `recorded_at`, `status`, `summary` и строки нитей
+(`text`, `level`, `note`). Нет — `[]`.
+
+Итог (`done` или `declined`) — на каждом уроке курса, `next_step` прежний:
+
+```json
+"entry_check": { "status": "done", "recorded_at": "2026-09-01T13:05:00",
+  "release_version": 3, "summary": "Знает основы, путает сроки и вехи",
+  "learner_correction": "",
+  "strands": [ { "strand": "EC1", "text": "…", "level": "partial", "source": "asked",
+                 "prior_ref": "", "note": "…", "misconceptions": [ "M1" ],
+                 "this_lesson": true } ] }
+```
+
+`strands` — строки итога, как их отдал `record_entry_check`; `this_lesson` —
+нить действующего релиза с этим ключом указывает текущий урок в `lessons`.
+`release_version` — версия релиза, по нитям которой записан итог.
+
 **Отказы:** `unknown_channel`; `not_enrolled`; `organization_suspended` —
 организация ученика приостановлена, зачисление цело и доступ вернётся вместе
 со статусом; `lesson_not_found`; `nothing_to_study` — незакрытых уроков не
@@ -1499,7 +1566,8 @@ true`; при `false` ключа нет. **Пакет агента отдаёт 
 к которым занятие не относится; `course_not_released` (с `course` и
 `lesson`); `not_enrolled`, `organization_suspended`; `session_closed` (с
 `status`) — занятие закрыто, `Completed` или `Abandoned`: урок продолжают в
-новом занятии, `start_lesson`; `goal_status_unknown` (с
+новом занятии, `start_lesson`; `entry_check_pending` (с `session`) — курс ждёт
+итога входной проверки (см. `start_lesson`); `goal_status_unknown` (с
 `status` и `allowed`); `evidence_required` (с `status`); `evidence_too_long`
 и `resume_from_too_long` (с `limit` и `length`); `goal_unknown` (с `goal` и
 `goals`); `goal_removed` — пункт снят новым релизом; `not_needed_required` (с
@@ -1509,19 +1577,37 @@ true`; при `false` ключа нет. **Пакет агента отдаёт 
 — урок снят из действующего релиза; `busy` (с `session`) — прохождение в эту
 минуту меняет другой запрос: ничего не записано, вызов стоит повторить.
 
+```json
+{ "ok": false, "error": { "code": "entry_check_pending",
+  "message": "Сначала входная проверка по entry_check из start_lesson; …",
+  "session": "sess-01H…" } }
+```
+
 ## `lms_frappe_app.api.student.record_entry_check`
 
 Итог входной проверки — один раз на курс (learning-services#871). Проверка ждёт
 итога, пока курс не начат и итога нет, — на любом уроке курса; итог — по любому
-открытому занятию курса. Двигает активность занятия, как `mark_goal`.
+открытому занятию курса (см. «Входная проверка» у `start_lesson`). Записанный
+итог не меняется; поправку ученика агент пишет заметкой (`remember`). Двигает
+активность занятия, как `mark_goal`.
 
-**Параметры:** `session`; `status` — `done` или `declined`; `strands` — список
-`{strand, level, source, prior_ref, note, misconceptions}` по выданным нитям:
-`level` — `solid`, `partial`, `weak` или `unchecked`; `source` — `asked` или
-`prior` (тогда нужен `prior_ref`); `misconceptions` — ключи заблуждений нити.
-При `done` нужны все выданные нити. `summary` — обязателен при `done`;
-`learner_correction` (необязателен). `summary`, `learner_correction` и `note` —
-до 1000 знаков, `prior_ref` — до 140.
+**Параметры:** `session`; `status` — `done` (проверка проведена) или
+`declined` (ученик отказался); `strands` — список (или он же строкой JSON) по
+выданным нитям, каждая не больше раза:
+
+| Поле | Что |
+|---|---|
+| `strand` | ключ нити — `entry_check.strands[].key` у `start_lesson` |
+| `level` | `solid`, `partial`, `weak` или `unchecked` |
+| `source` | `asked` — выяснено в разговоре, `prior` — из прошлого итога (`entry_check.prior`) |
+| `prior_ref` | откуда уровень при `prior` — обязателен; до 140 знаков |
+| `note` | необязательна; до 1000 знаков |
+| `misconceptions` | необязателен: ключи заблуждений этой нити (`weak.misconceptions[].key`) |
+
+При `done` нужны все выданные нити, при `declined` — любые из них или ни
+одной. `summary` — итог словами ученика, обязателен при `done`;
+`learner_correction` (необязателен) — поправка ученика к итогу. Оба — строки до
+1000 знаков.
 
 ```json
 { "ok": true, "data": {
@@ -1531,14 +1617,22 @@ true`; при `false` ключа нет. **Пакет агента отдаёт 
   "next_step": { "kind": "goal", "objective": "l-1-D1", "goal": "term:T1", "title": "…" } } }
 ```
 
-`strands` — по всем нитям релиза в порядке автора: невыданная нить —
-`unchecked` с `source: not_offered`, пропущенная при `declined` — `unchecked`
-с `source: asked`. `next_step` — как у `mark_goal`.
+`strands` — строки итога по всем нитям релиза в порядке автора; `text` — текст
+нити из релиза. Невыданная нить (веб-чат) — `unchecked` с `source:
+not_offered`; выданная, пропущенная при `declined`, — `unchecked` с `source:
+asked`. Итог хранит версию релиза и отметку веб-чата занятия. `next_step` —
+как у `mark_goal`.
 
-**Отказы** — все до записи: те же, что у `mark_goal`, для занятия;
-`entry_check_recorded` — итог по курсу уже записан; `entry_check_not_needed` —
-у курса нет нитей проверки или курс уже начат; `entry_check_invalid` (с `field`; при `field: strands` —
-и `strands`, ключи выданных нитей; у длинного текста — и `limit`); `busy`.
+**Отказы** — все до записи: те же, что у `mark_goal`, для занятия
+(`not_your_session`, `course_not_released`, `not_enrolled`,
+`organization_suspended`, `session_closed`); `entry_check_recorded` — итог по
+курсу уже записан, и тогда, когда его записал одновременный вызов;
+`entry_check_not_needed` — у курса нет нитей проверки или курс уже начат;
+`entry_check_invalid` (с `field` — `status`, `strands`,
+`strands.<ключ>.<поле>`, `summary` или `learner_correction`; при `field:
+strands` — и `strands`, ключи выданных нитей; у длинного текста — и `limit`);
+`run_archived` (с `run`); `busy` (с `session`) — прохождение в эту минуту
+меняет другой запрос: ничего не записано, вызов стоит повторить.
 
 ## `lms_frappe_app.api.student.my_competencies`
 
@@ -1965,7 +2059,8 @@ learning-services#296).
 
 **Отказы**, по порядку: `not_your_session`; `course_not_released` (с `course`
 и `lesson`); `not_enrolled`, `organization_suspended`; `session_closed` (с
-`status`) — занятие уже закрыто, `Completed` или `Abandoned`; `run_archived`
+`status`) — занятие уже закрыто, `Completed` или `Abandoned`; `entry_check_pending`
+(с `session`) — курс ждёт итога входной проверки, как у `mark_goal`; `run_archived`
 (с `run`); `lesson_not_in_release` — урок снят из действующего релиза;
 `goals_open` (с `goals` — открытыми обязательными пунктами, как у
 `request_quiz`); `competencies_open` (с `competencies` — `{competency,
@@ -2060,7 +2155,8 @@ target, title}` по порядку целей урока) — не каждая
 
 **Отказы:** `not_your_session`; `course_not_released` (с `course` и
 `lesson`); `not_enrolled` и `organization_suspended` — доступ к курсу отозван;
-`run_archived` (с `run`); `goals_open` (с `goals`); `lesson_not_in_release` —
+`entry_check_pending` (с `session`) — курс ждёт итога входной проверки, как у
+`mark_goal`; `run_archived` (с `run`); `goals_open` (с `goals`); `lesson_not_in_release` —
 урок снят из действующего релиза (незавершённую попытку по нему, если вызов
 до неё дошёл, он перед этим аннулирует); `quiz_not_configured` — у
 урока нет вопросов; `quiz_attempts_exhausted` (с `attempts_used`);
@@ -3627,7 +3723,7 @@ false` — практика, без срока; в дайджест она не 
 | `lessons` | уроки по порядку: ключ, глава, название, зачин, разделы документа, цели с пунктами целей агента, квиз, домашка | урок Learning по ключу; цели, пункты и квиз — в индексе релиза |
 | `document` | документ курса: разделы и колонки; `null` — документа нет | схема документа курса |
 | `catalog` | необязательно: версия выпуска каталога компетенций, по которой собран релиз; с ним у уроков бывают цели по компетенциям — `lessons[].competencies` | ссылка на выпуск — у релиза, цели — к строке урока в индексе; определения компетенций курс читает из каталога (раздел «Каталог компетенций»); `start_lesson` отдаёт их агенту |
-| `agent` | пакет агента: рамка курса (`frame`, `learn_about_student`) и срезы уроков (`lessons.<ключ урока>`) | раскладывается по индексу релиза как есть: срез — к уроку, рамка — к релизу; содержание не разбирает; части среза и рамки читает по имени; сверяет ключи срезов, `items`, `sections`, `competencies` |
+| `agent` | пакет агента: рамка курса (`frame`, `learn_about_student`), срезы уроков (`lessons.<ключ урока>`) и нити входной проверки (`entry_check.strands` — список в порядке автора: `key`, `text`, `strong`, `weak` — `text` и `misconceptions` `{key, text}`, `lessons` — ключи уроков) | раскладывается по индексу релиза как есть: срез — к уроку, рамка и нити — к релизу; содержание не разбирает; части среза и рамки читает по имени; сверяет ключи срезов, `items`, `sections`, `competencies`, ключи нитей и их уроки |
 | `map` | карта курса | **непрозрачна**: хранится в снимке как есть, форма не проверяется; приложение читает из неё подписи узлов для заметок и срез урока для кабинета автора — урок `map.lessons.<ключ урока>` и узлы, на которые он ссылается |
 
 Правила:
@@ -4857,7 +4953,11 @@ HEAD`:
 ключ пакета агента не из публичной части: `where` — `agent.lessons`,
 `agent.lessons.<урок>.items`, `agent.lessons.<урок>.sections` или
 `agent.lessons.<урок>.competencies`, `key` —
-лишний ключ), `chapter_order`, `quiz_correct`, `duplicate_option_text` — тексты
+лишний ключ; урок нити входной проверки не из релиза: `where` —
+`agent.entry_check.strands[<нить>].lessons`), `entry_check_shape` — нить
+входной проверки не объект или без непустого строкового `key` (`where` —
+`agent.entry_check.strands`, `index` — номер нити; ключ нити, который
+повторяется, — `duplicate_key` с тем же `where`), `chapter_order`, `quiz_correct`, `duplicate_option_text` — тексты
 вариантов вопроса совпадают без учёта регистра и пробелов (`where` —
 `questions[<вопрос>].options`), `document_key`, `text_too_long`,
 `title_forbidden_chars` — `<` или `>` в названии главы, урока, домашки или
