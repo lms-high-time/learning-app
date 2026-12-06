@@ -118,11 +118,7 @@ def текст(значение, поле: str) -> str:
 
 def _заблуждения(нить: dict) -> set:
 	"""Ключи заблуждений нити (`weak.misconceptions[].key`)."""
-	слабо = нить.get("weak")
-	заблуждения = слабо.get("misconceptions") if isinstance(слабо, dict) else None
-	return (
-		{з.get("key") for з in заблуждения if isinstance(з, dict)} if isinstance(заблуждения, list) else set()
-	)
+	return set(_заблуждения_по_порядку(нить))
 
 
 def _без_ответа(нить: dict, источник: str) -> dict:
@@ -303,3 +299,60 @@ def _список(значение) -> list:
 		except ValueError:
 			return []
 	return значение if isinstance(значение, list) else []
+
+
+def сводка(итоги: list[dict], строки: list[dict], нити: list) -> dict:
+	"""Сводка итогов курса без учеников — только счёт: `records`, `declined` и по нитям действующего
+	релиза в порядке автора — сколько строк на каждом уровне и сколько раз отмечено каждое
+	заблуждение нити. Строки нитей и заблуждений, которых в релизе уже нет, в разбивку не идут.
+
+	`итоги` — `{name, status}`, `строки` — `{parent, strand, level, misconceptions}`.
+	"""
+	по_нитям = {}
+	for н in нити:
+		по_нитям[н["key"]] = {
+			"key": н["key"],
+			"text": н.get("text") or "",
+			**dict.fromkeys(УРОВНИ, 0),
+			"misconceptions": {з: 0 for з in _заблуждения_по_порядку(н)},
+		}
+	for с in строки:
+		if not (нить := по_нитям.get(с["strand"])) or с["level"] not in УРОВНИ:
+			continue
+		нить[с["level"]] += 1
+		for з in с["misconceptions"]:
+			if з in нить["misconceptions"]:
+				нить["misconceptions"][з] += 1
+	return {
+		"records": len(итоги),
+		"declined": sum(1 for и in итоги if и["status"] == "declined"),
+		"strands": [
+			{**н, "misconceptions": [{"key": з, "count": счёт} for з, счёт in н["misconceptions"].items()]}
+			for н in по_нитям.values()
+		],
+	}
+
+
+def _заблуждения_по_порядку(нить: dict) -> list[str]:
+	"""Ключи заблуждений нити в порядке автора."""
+	слабо = нить.get("weak")
+	заблуждения = слабо.get("misconceptions") if isinstance(слабо, dict) else None
+	if not isinstance(заблуждения, list):
+		return []
+	return [з["key"] for з in заблуждения if isinstance(з, dict) and isinstance(з.get("key"), str)]
+
+
+def итоги_курса(курс: str) -> tuple[list[dict], list[dict]]:
+	"""Итоги курса для `сводка`: живые итоги и их строки — по выборке. Архивные (после сброса
+	прогресса, ученик стёрт) не входят: они относятся к прохождению курса, которое начато заново."""
+	итоги = frappe.get_all(
+		ПРОВЕРКА, filters={"course": курс, "student": ("is", "set")}, fields=["name", "status"]
+	)
+	if not итоги:
+		return [], []
+	строки = frappe.get_all(
+		НИТЬ,
+		filters={"parenttype": ПРОВЕРКА, "parent": ("in", [и.name for и in итоги])},
+		fields=["parent", "strand", "level", "misconceptions"],
+	)
+	return итоги, [{**с, "misconceptions": _список(с.misconceptions)} for с in строки]

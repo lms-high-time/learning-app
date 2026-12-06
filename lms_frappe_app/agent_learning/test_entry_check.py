@@ -222,3 +222,62 @@ class TestБлоки(UnitTestCase):
 			[("EC2", True), ("EC1", False), ("EC9", False)],
 		)
 		self.assertEqual(блок["strands"][1], {**строки[1], "this_lesson": False})
+
+
+class TestСводка(UnitTestCase):
+	def test_сводка(self):
+		def с(родитель: str, ключ: str, уровень: str, *заблуждения) -> dict:
+			return {"parent": родитель, "strand": ключ, "level": уровень, "misconceptions": list(заблуждения)}
+
+		итоги = [
+			{"name": "a", "status": "done"},
+			{"name": "b", "status": "declined"},
+			{"name": "c", "status": "done"},
+		]
+		строки = [
+			с("a", "EC2", "weak", "M1"),
+			с("a", "EC1", "solid"),
+			с("b", "EC2", "unchecked"),
+			# Заблуждения нет в действующем релизе — не считается.
+			с("c", "EC2", "partial", "M1", "M9"),
+			# Нити нет в действующем релизе — итог в `records`, а в разбивке её нет.
+			с("c", "EC9", "weak"),
+		]
+		сводка = entry_check.сводка(итоги, строки, НИТИ)
+
+		self.assertEqual((сводка["records"], сводка["declined"]), (3, 1))
+		self.assertEqual(
+			сводка["strands"],
+			[
+				{
+					"key": "EC2",
+					"text": "Нить EC2.",
+					"solid": 0,
+					"partial": 1,
+					"weak": 1,
+					"unchecked": 1,
+					"misconceptions": [{"key": "M1", "count": 2}],
+				},
+				{
+					"key": "EC1",
+					"text": "Нить EC1.",
+					"solid": 1,
+					"partial": 0,
+					"weak": 0,
+					"unchecked": 0,
+					"misconceptions": [],
+				},
+				{
+					"key": "EC3",
+					"text": "Нить EC3.",
+					"solid": 0,
+					"partial": 0,
+					"weak": 0,
+					"unchecked": 0,
+					"misconceptions": [],
+				},
+			],
+		)
+
+	def test_пустая_сводка(self):
+		self.assertEqual(entry_check.сводка([], [], []), {"records": 0, "declined": 0, "strands": []})

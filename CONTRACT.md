@@ -4516,6 +4516,30 @@ HTTP 417 с текстом «Курс собран из релиза: домаш
 администратор; `course_not_found` (с `id`), `course_not_released` (с
 `course`) — у курса нет релиза.
 
+## `lms_frappe_app.api.authoring.entry_check_summary`
+
+Сводка входных проверок курса — без имён учеников, только счёт
+(learning-services#871).
+
+**Параметры:** `course`.
+
+```json
+{ "ok": true, "data": { "course": "course-basics", "records": 14, "declined": 2,
+  "strands": [ { "key": "EC1", "text": "…", "solid": 5, "partial": 4, "weak": 3,
+                 "unchecked": 2, "misconceptions": [ { "key": "M1", "count": 3 } ] } ] } }
+```
+
+`records` — сколько итогов записано по курсу, `declined` — из них отказов
+ученика. `strands` — нити действующего релиза в порядке автора: сколько строк
+итогов на каждом уровне (`unchecked` — и невыданные веб-чатом нити) и сколько
+раз отмечено каждое заблуждение нити. Итог, записанный по прежнему релизу,
+входит в `records`, но его нити и заблуждения, которых в релизе уже нет, в
+разбивку не идут. Архив сброса прогресса не считается. Ни учеников, ни
+`summary`, `learner_correction` и заметок сводка не отдаёт. У курса без нитей —
+пустой `strands`.
+
+**Права и отказы** — как у `competency_summary`.
+
 ## `lms_frappe_app.api.authoring.goal_runs`
 
 Прохождения уроков курса учениками — только чтение (learning-services#512):

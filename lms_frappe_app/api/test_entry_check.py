@@ -12,12 +12,13 @@ from frappe.utils import now_datetime
 
 from lms_frappe_app.agent_learning import entry_check
 from lms_frappe_app.agent_learning.runs import service as прохождения
-from lms_frappe_app.api import student
+from lms_frappe_app.api import authoring, student
 from lms_frappe_app.tests.release_sample import пример_релиза, с_входной_проверкой
 from lms_frappe_app.tests.sample_data import (
 	зачислить_на_курс,
 	курс_из_релиза,
 	политика_по_умолчанию,
+	создать_куратора,
 	создать_ученика,
 	урок_релиза,
 )
@@ -224,3 +225,52 @@ class IntegrationTestEntryCheck(IntegrationTestCase):
 		):
 			with self.subTest(имя):
 				self.данные(student.mark_goal(занятие, "term:T1", "done", "Назвал термин"))
+
+
+class IntegrationTestEntryCheckSummary(IntegrationTestCase):
+	"""Авторская сводка входных проверок (learning-services#871): только счёт; правила счёта —
+	`entry_check.сводка`."""
+
+	def test_сводка_без_учеников(self):
+		frappe.set_user("Administrator")
+		self.addCleanup(frappe.set_user, "Administrator")
+		политика_по_умолчанию()
+		курс, _ = курс_из_релиза(
+			релиз=с_входной_проверкой(пример_релиза(f"entry-sum-{frappe.generate_hash(length=6)}"))
+		)
+		ученики = []
+		for номер, (статус, нити) in enumerate(
+			(
+				(
+					"done",
+					[нить("EC2", level="weak", note="Тайная заметка", misconceptions=["M1"]), нить("EC1")],
+				),
+				("declined", []),
+			)
+		):
+			frappe.set_user("Administrator")
+			ученик = создать_ученика(f"entry-sum-{номер}-{frappe.generate_hash(length=6)}@example.com")
+			ученики.append(ученик)
+			зачислить_на_курс(ученик, курс)
+			frappe.set_user(ученик)
+			занятие = student.start_lesson(lesson=урок_релиза(курс, "l-1"))["data"]["session"]
+			ответ = student.record_entry_check(занятие, статус, нити, summary="Итог ученика")
+			self.assertTrue(ответ["ok"], ответ)
+		frappe.set_user("Administrator")
+
+		сводка = authoring.entry_check_summary(course=курс)
+		self.assertTrue(сводка["ok"], сводка)
+		данные = сводка["data"]
+		self.assertEqual((данные["course"], данные["records"], данные["declined"]), (курс, 2, 1))
+		self.assertEqual(
+			[(н["key"], н["solid"], н["weak"], н["unchecked"]) for н in данные["strands"]],
+			[("EC2", 0, 1, 1), ("EC1", 1, 0, 1)],
+		)
+		self.assertEqual(данные["strands"][0]["misconceptions"], [{"key": "M1", "count": 1}])
+		текст = frappe.as_json(данные)
+		for лишнее in (*ученики, "Тайная заметка", "Итог ученика"):
+			self.assertNotIn(лишнее, текст)
+
+		frappe.set_user(создать_куратора(f"entry-sum-author-{frappe.generate_hash(length=6)}@example.com"))
+		with self.assertRaises(frappe.PermissionError):
+			authoring.entry_check_summary(course=курс)

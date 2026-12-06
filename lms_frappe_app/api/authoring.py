@@ -20,6 +20,7 @@ import frappe
 from lms_frappe_app.access import ЯЗЫКИ_САЙТА
 from lms_frappe_app.agent_learning import (
 	announcements,
+	entry_check,
 	notes,
 	notices,
 	reports,
@@ -862,6 +863,26 @@ def competency_summary(course: str) -> dict:
 	if not сведения.active_release:
 		raise Отказ(КУРС_БЕЗ_РЕЛИЗА, "У курса нет релиза: карта компетенций — в релизе", course=course)
 	return {"course": course, **представления_карты.для_автора(course, сведения.active_release)}
+
+
+@frappe.whitelist()
+@контракт
+def entry_check_summary(course: str) -> dict:
+	"""Сводка входных проверок курса без имён учеников (learning-services#871): сколько итогов и
+	отказов, по нитям действующего релиза — уровни и заблуждения счётом (`entry_check.сводка`).
+	Итоги, архивированные сбросом прогресса, не входят. Права — как у `goal_runs`."""
+	пользователь = _автор()
+	сведения = frappe.db.get_value("LMS Course", course, ["name", "active_release"], as_dict=True)
+	if not сведения:
+		raise Отказ(КУРС_НЕ_НАЙДЕН, "LMS Course не найден", id=course)
+	_видит_прохождения(course, пользователь)
+	if not сведения.active_release:
+		raise Отказ(КУРС_БЕЗ_РЕЛИЗА, "У курса нет релиза: нити входной проверки — в релизе", course=course)
+	итоги, строки = entry_check.итоги_курса(course)
+	return {
+		"course": course,
+		**entry_check.сводка(итоги, строки, releases_index.нити(сведения.active_release)),
+	}
 
 
 @frappe.whitelist()
