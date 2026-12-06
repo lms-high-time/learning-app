@@ -7,9 +7,14 @@ ASVS 14.3.1 и 14.3.2 (learning-services#688).
 
 import frappe
 
-#: Что браузер стирает, когда сессия кончилась. Cookie не входят: свои Frappe
-#: удаляет сам, а гостевую сессию ставит этим же ответом.
-CLEAR_SITE_DATA = '"cache", "storage"'
+#: Что браузер стирает, когда сессия кончилась: HTTP-кэш. Cookie не входят:
+#: свои Frappe удаляет сам, а гостевую сессию ставит этим же ответом.
+#: `"storage"` не входит: с ним Chrome держал ответ бесконечно и не применял из
+#: него `Set-Cookie` — выход с телефона зависал, старый `sid` оставался, и
+#: каждый следующий ответ со SessionExpired висел так же (learning-services#866).
+#: localStorage, IndexedDB и Cache Storage чистит фронтенд — при выходе и по
+#: ответу SessionExpired.
+CLEAR_SITE_DATA = '"cache"'
 
 
 def запомнить_выход(login_manager=None) -> None:
@@ -33,8 +38,7 @@ def заголовки_ответа(response=None, request=None) -> None:
 	- истекла или завершена с другого устройства: пришёл `sid`, которого уже
 	  нет, — Frappe тогда ставит `session_expired` в ответ
 	  (`Session.get_session_record`).
-	`Why:` кэш страниц, IndexedDB и localStorage учебного приложения иначе
-	переживают конец сессии.
+	`Why:` кэш страниц иначе переживает конец сессии.
 
 	`Cache-Control: no-store` у `/private/files/`. `Why:` Frappe отдаёт их с
 	`private,max-age=3600`, и браузер держит копию после выхода. Хук идёт до
