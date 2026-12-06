@@ -33,7 +33,14 @@ import frappe
 from frappe import _
 from frappe.integrations import oauth2_logins
 from frappe.utils import cint
-from frappe.utils.oauth import consume_oauth_state, get_email, get_info_via_oauth, login_oauth_user
+from frappe.utils.oauth import (
+	OAUTH_LOGIN_FLOW_CACHE_PREFIX,
+	consume_oauth_state,
+	get_email,
+	get_info_via_oauth,
+	login_oauth_user,
+	redirect_post_login,
+)
 
 from lms_frappe_app.install import БЕЗ_2FA, РОЛИ_С_2FA
 from lms_frappe_app.passwords import ВХОД_ЧЕРЕЗ_GOOGLE
@@ -124,12 +131,44 @@ def со_вторым_фактором(данные: dict) -> bool:
 	)
 
 
+def попытка_жива(state: str) -> bool:
+	"""Есть ли `state` среди неизрасходованных попыток входа — не гася его.
+
+	Frappe хранит попытку в кэше 10 минут, с пустой строкой вместо `None`
+	(`create_oauth_state`), и удаляет её, когда вход прошёл или отклонён.
+	"""
+	return bool(state) and frappe.cache.get_value(f"{OAUTH_LOGIN_FLOW_CACHE_PREFIX}:{state}") is not None
+
+
+def попытка_устарела() -> None:
+	"""Страница Frappe для израсходованной или истёкшей попытки
+	(`login_oauth_user`)."""
+	frappe.respond_as_web_page(
+		_("Invalid Request"),
+		_("Your login attempt is invalid or has expired. Please try again."),
+		http_status_code=417,
+	)
+
+
 @frappe.whitelist(allow_guest=True)
 def login_via_google(code: str, state: str):
 	"""Подмена `frappe.integrations.oauth2_logins.login_via_google`.
 
 	Отказ гасит `state`: попытка входа одноразовая, как и при успешном входе.
+
+	Израсходованная попытка проверяется до обмена кода: Google на старый код
+	ответит отказом. Вошедшего она отправляет туда же, куда вход. `Why:` Chrome
+	на Android, переключая «Версию для ПК», перезагружает страницу по исходному
+	адресу — до редиректов, а у страницы после входа это адрес возврата Google
+	с уже израсходованными `code` и `state`; вошедший получал страницу ошибки
+	417 (learning-services#868).
 	"""
+	if not попытка_жива(state):
+		if frappe.session.user != "Guest":
+			redirect_post_login(desk_user=False, provider=ПРОВАЙДЕР)
+		else:
+			попытка_устарела()
+		return
 	данные = get_info_via_oauth(ПРОВАЙДЕР, code, decoder=oauth2_logins.decoder_compat)
 	отказ = причина_отказа(данные, привязанный_идентификатор(данные))
 	if not отказ and со_вторым_фактором(данные):
