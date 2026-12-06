@@ -55,16 +55,15 @@ def строка(ключ: str, текст: str, уровень: str, источ
 class TestСостояние(UnitTestCase):
 	def test_состояние(self):
 		случаи = {
-			"итог записан — на любом уроке": (НИТИ, "l-2", True, False, "recorded"),
-			"итог записан, а нитей уже нет": ([], "l-1", True, False, "recorded"),
-			"нитей нет": ([], "l-1", False, False, "none"),
-			"не первый урок": (НИТИ, "l-2", False, False, "none"),
-			"курс начат до нитей": (НИТИ, "l-1", False, True, "none"),
-			"первый урок, итога нет": (НИТИ, "l-1", False, False, "pending"),
+			"итог записан": (НИТИ, True, True, "recorded"),
+			"итог записан, а нитей уже нет": ([], True, False, "recorded"),
+			"нитей нет": ([], False, False, "none"),
+			"курс начат до нитей": (НИТИ, False, True, "none"),
+			"начало курса, итога нет": (НИТИ, False, False, "pending"),
 		}
-		for имя, (нити, ключ, записан, начат, ждём) in случаи.items():
+		for имя, (нити, записан, начат, ждём) in случаи.items():
 			with self.subTest(имя):
-				self.assertEqual(entry_check.состояние(нити, ключ, "l-1", записан, начат), ждём)
+				self.assertEqual(entry_check.состояние(нити, записан, начат), ждём)
 
 
 class TestВыданные(UnitTestCase):

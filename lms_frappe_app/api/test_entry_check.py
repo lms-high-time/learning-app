@@ -2,11 +2,13 @@
 # See license.txt
 
 """Итог входной проверки по занятию: `record_entry_check` и отказ `entry_check_pending` методов
-урока (learning-services#871). Правила итога — `agent_learning.test_entry_check`; здесь — проводка."""
+урока до начала курса (learning-services#871). Правила итога — `agent_learning.test_entry_check`; здесь — проводка."""
 
 import frappe
 from frappe.tests import IntegrationTestCase
+from frappe.utils import now_datetime
 
+from lms_frappe_app.agent_learning.runs import service as прохождения
 from lms_frappe_app.api import student
 from lms_frappe_app.tests.release_sample import пример_релиза, с_входной_проверкой
 from lms_frappe_app.tests.sample_data import (
@@ -102,7 +104,6 @@ class IntegrationTestEntryCheck(IntegrationTestCase):
 		закрытое = self.занятие("l-1", self.без_нитей)
 		frappe.db.set_value("Agent Learning Session", закрытое, "status", "Abandoned")
 		случаи = {
-			"не первый урок": (lambda: self.записать(self.занятие("l-2")), student.ПРОВЕРКА_НЕ_НУЖНА, None),
 			"курс без нитей": (
 				lambda: self.записать(self.занятие("l-1", self.без_нитей)),
 				student.ПРОВЕРКА_НЕ_НУЖНА,
@@ -130,12 +131,17 @@ class IntegrationTestEntryCheck(IntegrationTestCase):
 				ошибка = self.отказ(вызов(), код)
 				if поле:
 					self.assertEqual(ошибка["field"], поле)
+		with self.subTest("курс начат"):
+			run = прохождения.прохождение(self.ученик, self.курс, "l-2")
+			прохождения.отметить(run.name, "term:T1", "done", "Назвал термин")
+			self.отказ(self.записать(занятие), student.ПРОВЕРКА_НЕ_НУЖНА)
 		self.assertFalse(frappe.db.exists(ПРОВЕРКА, {"student": self.ученик}))
 
 	def test_веб_чат_и_отказ_ученика(self):
-		"""Веб-чату выданы три нити из четырёх: четвёртую сервер дописывает `not_offered`. Отказ
-		ученика записывается и с неполным списком."""
-		занятие = self.занятие(channel="web")
+		"""Курс начат со второго урока в веб-чате: итог принимается по его занятию. Веб-чату выданы
+		три нити из четырёх: четвёртую сервер дописывает `not_offered`. Отказ ученика записывается
+		и с неполным списком."""
+		занятие = self.занятие("l-2", channel="web")
 		данные = self.данные(self.записать(занятие, "declined", [нить("EC1")], summary=""))
 
 		self.assertEqual(
@@ -153,20 +159,27 @@ class IntegrationTestEntryCheck(IntegrationTestCase):
 
 	# --- entry_check_pending ---
 
-	def test_первый_урок_не_закрыть_без_итога(self):
-		"""Методы урока отказывают, пока первый урок ждёт итога, и ничего не пишут; после итога —
-		отказывают по своей причине."""
+	def test_курс_не_начать_без_итога(self):
+		"""Методы любого урока отказывают, пока начало курса ждёт итога, и ничего не пишут: курс не
+		начать и со второго урока. После итога — отказывают по своей причине."""
 		занятие = self.занятие()
-		методы = {
-			"mark_goal": lambda: student.mark_goal(занятие, "term:T1", "done", "Назвал термин"),
-			"request_quiz": lambda: student.request_quiz(занятие),
-			"complete_lesson": lambda: student.complete_lesson(занятие),
-		}
-		for имя, вызов in методы.items():
-			with self.subTest(имя):
-				self.отказ(вызов(), student.ПРОВЕРКА_НЕ_ПРОВЕДЕНА)
-		run = frappe.db.get_value("Agent Learning Session", занятие, "run")
-		self.assertIsNone(frappe.db.get_value("Agent Lesson Run", run, "started_at"))
+		второе = self.занятие("l-2")
+
+		def методы(занятие: str) -> dict:
+			return {
+				"mark_goal": lambda: student.mark_goal(занятие, "term:T1", "done", "Назвал термин"),
+				"request_quiz": lambda: student.request_quiz(занятие),
+				"complete_lesson": lambda: student.complete_lesson(занятие),
+			}
+
+		for ключ, з in (("l-1", занятие), ("l-2", второе)):
+			for имя, вызов in методы(з).items():
+				with self.subTest(f"{имя} {ключ}"):
+					self.отказ(вызов(), student.ПРОВЕРКА_НЕ_ПРОВЕДЕНА)
+		self.assertFalse(
+			frappe.db.exists("Agent Lesson Run", {"student": self.ученик, "started_at": ("is", "set")})
+		)
+		методы = методы(занятие)
 
 		self.данные(self.записать(занятие))
 		for имя, код in (("request_quiz", "goals_open"), ("complete_lesson", "goals_open")):
@@ -175,9 +188,12 @@ class IntegrationTestEntryCheck(IntegrationTestCase):
 		self.данные(методы["mark_goal"]())
 
 	def test_без_проверки_методы_не_отказывают(self):
+		"""Курс без нитей и курс, пройденный до нитей урок без отметок: проверки нет."""
+		run = прохождения.прохождение(self.ученик, self.курс, "l-3")
+		run.db_set({"status": прохождения.ПРОЙДЕН, "passed_at": now_datetime()})
 		for имя, занятие in (
 			("курс без нитей", self.занятие("l-1", self.без_нитей)),
-			("не первый урок", self.занятие("l-2")),
+			("урок курса пройден без отметок", self.занятие("l-1")),
 		):
 			with self.subTest(имя):
 				self.данные(student.mark_goal(занятие, "term:T1", "done", "Назвал термин"))

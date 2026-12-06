@@ -521,7 +521,7 @@ class IntegrationTestStartLessonEntryCheck(IntegrationTestCase):
 		finally:
 			frappe.set_user(self.ученик)
 
-	def test_первый_урок_ждёт_проверки(self):
+	def test_начало_курса_ждёт_проверки(self):
 		данные = self.старт("l-1")
 		self.assertEqual(данные["next_step"], {"kind": "entry_check"})
 		self.assertEqual(данные["entry_check"]["status"], "pending")
@@ -532,8 +532,10 @@ class IntegrationTestStartLessonEntryCheck(IntegrationTestCase):
 			веб = self.старт("l-1", channel="web")["entry_check"]
 			self.assertEqual([н["key"] for н in веб["strands"]], ["EC2", "EC1", "EC3"])
 
-		with self.subTest("не первый урок"):
-			self.assertNotIn("entry_check", self.старт("l-2"))
+		with self.subTest("любой урок курса, пока итога нет"):
+			второй = self.старт("l-2")
+			self.assertEqual(второй["entry_check"]["status"], "pending")
+			self.assertEqual(второй["next_step"], {"kind": "entry_check"})
 
 	def test_итог_на_каждом_уроке(self):
 		self.итог(self.курс)
