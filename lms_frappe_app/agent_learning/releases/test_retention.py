@@ -21,7 +21,7 @@ from lms_frappe_app.agent_learning.releases import index, lesson_map, places, re
 from lms_frappe_app.agent_learning.releases.course_guard import ИЗ_РЕЛИЗА
 from lms_frappe_app.agent_learning.runs import service as прохождения
 from lms_frappe_app.api import authoring, manager, student
-from lms_frappe_app.tests.release_sample import пример_релиза
+from lms_frappe_app.tests.release_sample import пример_релиза, с_входной_проверкой
 from lms_frappe_app.tests.sample_data import (
 	добавить_в_организацию,
 	занятие_релиза,
@@ -70,8 +70,12 @@ class IntegrationTestОсвобождение(IntegrationTestCase):
 		}
 
 	def освобождён(self, релиз: str) -> None:
-		запись = frappe.db.get_value(index.РЕЛИЗ, релиз, ["snapshot", "agent_frame"], as_dict=True)
-		self.assertEqual((запись.snapshot, запись.agent_frame), (None, None), релиз)
+		запись = frappe.db.get_value(
+			index.РЕЛИЗ, релиз, ["snapshot", "agent_frame", "agent_entry_check"], as_dict=True
+		)
+		self.assertEqual(
+			(запись.snapshot, запись.agent_frame, запись.agent_entry_check), (None, None, None), релиз
+		)
 		self.assertEqual(set(self.строк_индекса(релиз).values()), {0}, релиз)
 
 	def цел(self, релиз: str) -> None:
@@ -89,7 +93,7 @@ class IntegrationTestОсвобождение(IntegrationTestCase):
 		)
 
 	def test_публикация_освобождает_прежнюю_версию_и_оставляет_запись(self):
-		первый = self.опубликовать(коммит=КОММИТ)
+		первый = self.опубликовать(с_входной_проверкой(пример_релиза(self.ключ)), коммит=КОММИТ)
 		поля = ["course", "course_key", "version", "release_format", "digest", "source_commit"]
 		поля += ["document_key", "published_by", "published_at"]
 		запись_до = frappe.db.get_value(index.РЕЛИЗ, первый["release"], поля, as_dict=True)
