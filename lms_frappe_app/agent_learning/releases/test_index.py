@@ -13,7 +13,13 @@ from lms_frappe_app.agent_learning.releases import index, projection
 
 # Модулем, а не именами: класс тестов проекции в этом модуле прогнался бы второй раз.
 from lms_frappe_app.agent_learning.releases import test_projection as проекция
-from lms_frappe_app.tests.release_sample import карта_компетенций, пример_релиза, с_каталогом_компетенций
+from lms_frappe_app.tests.release_sample import (
+	НИТИ_ПРОВЕРКИ,
+	карта_компетенций,
+	пример_релиза,
+	с_входной_проверкой,
+	с_каталогом_компетенций,
+)
 from lms_frappe_app.tests.sample_data import создать_куратора
 
 
@@ -143,6 +149,17 @@ class IntegrationTestИндексРелиза(IntegrationTestCase):
 		self.assertEqual(index.пакет_урока(без_пакета, "l-1"), {})
 		self.assertEqual(index.рамка(без_пакета), {})
 
+	def test_нити_входной_проверки(self):
+		"""Нити ложатся в запись релиза в порядке автора и в рамку курса не попадают; у релиза
+		без них — `[]`."""
+		с_нитями = self.вставить(с_входной_проверкой(пример_релиза()), self.итог, 5)
+		self.assertEqual(index.нити(с_нитями), НИТИ_ПРОВЕРКИ)
+		self.assertNotIn("entry_check", index.рамка(с_нитями))
+		self.assertEqual(index.нити(self.релиз), [])
+		self.assertEqual(index.рамка_и_нити(с_нитями), (index.рамка(с_нитями), НИТИ_ПРОВЕРКИ))
+		self.assertEqual(index.рамка_и_нити(self.релиз), (index.рамка(self.релиз), []))
+		self.assertEqual(index.нити_и_версия(с_нитями), (НИТИ_ПРОВЕРКИ, 5))
+
 	# --- карта компетенций (learning-services#807) ---
 
 	def test_карта_компетенций_и_цели_уроков(self):
@@ -182,3 +199,22 @@ class TestКлючиРамки(UnitTestCase):
 		):
 			with self.subTest(рамка=рамка_курса):
 				self.assertEqual(index.ключи_рамки(рамка_курса), ключи)
+
+
+class TestНитиПакета(UnitTestCase):
+	def test_нити_и_не_та_форма(self):
+		for случай, пакет, нити in (
+			("нити есть", {"entry_check": {"strands": НИТИ_ПРОВЕРКИ}}, НИТИ_ПРОВЕРКИ),
+			("пакета нет", None, []),
+			("пакет не объект", "пакет строкой", []),
+			("проверки нет", {}, []),
+			("проверка не объект", {"entry_check": ["не", "объект"]}, []),
+			("нити не список", {"entry_check": {"strands": {"EC1": {}}}}, []),
+			(
+				"нить не объект отбрасывается",
+				{"entry_check": {"strands": ["EC1", *НИТИ_ПРОВЕРКИ]}},
+				НИТИ_ПРОВЕРКИ,
+			),
+		):
+			with self.subTest(случай):
+				self.assertEqual(index.нити_пакета({"agent": пакет}), нити)

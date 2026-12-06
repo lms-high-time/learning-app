@@ -1,0 +1,89 @@
+{
+ "actions": [],
+ "creation": "2026-12-06 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "strand",
+  "text",
+  "level",
+  "source",
+  "prior_ref",
+  "note",
+  "misconceptions"
+ ],
+ "fields": [
+  {
+   "fieldname": "strand",
+   "fieldtype": "Data",
+   "label": "Нить",
+   "in_list_view": 1,
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "text",
+   "fieldtype": "Small Text",
+   "label": "Текст нити",
+   "ignore_xss_filter": 1,
+   "report_hide": 1,
+   "print_hide": 1,
+   "description": "Копия текста нити из релиза на момент записи.",
+   "read_only": 1
+  },
+  {
+   "fieldname": "level",
+   "fieldtype": "Select",
+   "label": "Уровень",
+   "options": "solid\npartial\nweak\nunchecked",
+   "in_list_view": 1,
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Select",
+   "label": "Источник",
+   "options": "asked\nprior\nnot_offered",
+   "in_list_view": 1,
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "prior_ref",
+   "fieldtype": "Data",
+   "label": "Откуда известно",
+   "read_only": 1
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Small Text",
+   "label": "Заметка",
+   "ignore_xss_filter": 1,
+   "report_hide": 1,
+   "print_hide": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "misconceptions",
+   "fieldtype": "JSON",
+   "label": "Заблуждения",
+   "report_hide": 1,
+   "print_hide": 1,
+   "description": "Ключи заблуждений нити — список.",
+   "read_only": 1
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-06 14:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Agent Learning",
+ "name": "Agent Entry Check Strand",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

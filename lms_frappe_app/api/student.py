@@ -19,7 +19,7 @@ from frappe.model.delete_doc import delete_dynamic_links
 from frappe.query_builder import Order
 from frappe.utils import getdate, now_datetime, nowdate
 
-from lms_frappe_app.agent_learning import announcements, html_text, quiz, release_quiz
+from lms_frappe_app.agent_learning import announcements, entry_check, html_text, quiz, release_quiz
 from lms_frappe_app.agent_learning import homework as домашка
 from lms_frappe_app.agent_learning import signals as сигналы
 from lms_frappe_app.agent_learning.access import (
@@ -75,6 +75,7 @@ from lms_frappe_app.agent_learning.doctype.agent_learning_settings.agent_learnin
 	пробные_уроки_ученика,
 	пробных_уроков,
 	веб_уроки_ученика,
+	нитей_в_вебе,
 )
 from lms_frappe_app.agent_learning.errors import (
 	ЗАНЯТО,
@@ -102,6 +103,11 @@ from lms_frappe_app.api import контракт, текущий_пользова
 #: Схемы с этим ключом нет в уроке занятия (`lesson_diagram`).
 СХЕМА_НЕИЗВЕСТНА = "diagram_unknown"
 НУЖЕН_КВИЗ = "quiz_required"
+#: Входная проверка в начале курса (learning-services#871).
+ПРОВЕРКА_НЕ_ПРОВЕДЕНА = "entry_check_pending"
+ПРОВЕРКА_ЗАПИСАНА = "entry_check_recorded"
+ПРОВЕРКА_НЕ_НУЖНА = "entry_check_not_needed"
+ПРОВЕРКА_НЕВЕРНА = "entry_check_invalid"
 #: Урок с картой компетенций без квиза (learning-services#809).
 КВИЗА_НЕТ = "quiz_not_used"
 КОМПЕТЕНЦИИ_НЕ_ПРОВЕРЕНЫ = "competencies_open"
@@ -439,7 +445,7 @@ def start_lesson(
 	# (learning-services#809).
 	есть_квиз = index.есть_вопросы(релиз, ключ) and not цели_компетенций
 	квиз_обязателен = bool(есть_квиз and политика["quiz_required"])
-	рамка = index.рамка(релиз)
+	рамка, нити = index.рамка_и_нити(релиз)
 	история = прохождения.история(ученик, курс, ключ, глубина_переноса())
 	# Итоги репортов — только новые: показанный итог второй раз не приходит.
 	итоги = _репорты_ученика(ученик, course=курс, только_новые_итоги=True)
@@ -504,6 +510,10 @@ def start_lesson(
 	}
 	if _флаг(frame):
 		ответ["course_frame"] = рамка
+	if нити and (проверка := _входная_проверка(занятие, ключ, нити)):
+		ответ["entry_check"] = проверка
+		if проверка["status"] == "pending":
+			ответ["next_step"] = {"kind": "entry_check"}
 	if channel == "web":
 		# Шапке веб-чата — место урока в курсе и остаток пробы
 		# (learning-services#404). Своему агенту — нет: пробы у него не
@@ -514,6 +524,46 @@ def start_lesson(
 	# ученика, так и не дойдя до агента.
 	_отметить_показанные(итоги)
 	return ответ
+
+
+def _входная_проверка(занятие, ключ: str, нити: list) -> dict | None:
+	"""Блок `entry_check` старта (learning-services#871): нити и прошлые итоги, пока курс не начат и
+	итога нет, — на любом уроке курса; записанный итог — на каждом уроке курса; проверки нет — `None`.
+
+	Нити выдаются по отметке веб-чата на занятии, а не по каналу вызова: по ней же
+	`record_entry_check` решает, какие нити были выданы.
+	"""
+	итог = entry_check.итог(занятие.student, занятие.course)
+	состояние = _состояние_проверки(занятие, нити, итог is not None)
+	if состояние == "recorded":
+		return entry_check.блок_итога(*итог, нити, ключ)
+	if состояние == "pending":
+		return entry_check.блок_ожидания(
+			entry_check.выданные(нити, bool(занятие.web_chat), нитей_в_вебе()),
+			entry_check.прошлые(занятие.student, занятие.course),
+		)
+	return None
+
+
+def _состояние_проверки(занятие, нити: list, записан: bool) -> str:
+	"""`entry_check.состояние` курса занятия. Начат ли курс, читается, только когда решает ответ."""
+	начат = bool(нити) and not записан and entry_check.курс_начат(занятие.student, занятие.course)
+	return entry_check.состояние(нити, записан, начат)
+
+
+def _требовать_проверку(занятие, релиз: str) -> None:
+	"""Отказ `entry_check_pending` на любом уроке курса, пока курс не начат и итога входной проверки
+	нет (learning-services#871). Отказ — до записи. У релиза без нитей — одна выборка.
+	"""
+	if not (нити := index.нити(релиз)):
+		return
+	if _состояние_проверки(занятие, нити, entry_check.записан(занятие.student, занятие.course)) == "pending":
+		raise Отказ(
+			ПРОВЕРКА_НЕ_ПРОВЕДЕНА,
+			"Сначала входная проверка по entry_check из start_lesson; если ученик отказался — "
+			"record_entry_check со status: declined",
+			session=занятие.name,
+		)
 
 
 def _компетенции_старта(
@@ -699,6 +749,7 @@ def mark_goal(
 	"""
 	занятие = _своё_занятие(session)
 	релиз, ключ = _открытое_занятие(занятие)
+	_требовать_проверку(занятие, релиз)
 	прохождения.форма_отметки(status, evidence, resume_from)
 	квиз_обязателен = _квиз_обязателен(занятие.student, занятие.course, релиз, ключ)
 	try:
@@ -724,6 +775,94 @@ def mark_goal(
 		frappe.db.rollback()
 		raise Отказ(ЗАНЯТО, "Урок сейчас меняет другой запрос — повторите", session=session)
 	return ответ
+
+
+@frappe.whitelist(methods=["POST"])
+@частота("запись")
+@контракт
+def record_entry_check(
+	session: str,
+	status: str,
+	strands=None,
+	summary: str | None = "",
+	learner_correction: str | None = "",
+) -> dict:
+	"""Итог входной проверки — один раз на курс (learning-services#871). Проверка ждёт итога, пока
+	курс не начат и итога нет, — на любом уроке курса; итог — по любому открытому занятию курса.
+
+	Правила итога — `entry_check.разобрать`; нити, не выданные агенту (веб-чат), сервер
+	дописывает `unchecked`. Двигает активность занятия, как `mark_goal`, и отдаёт его же
+	следующий шаг. Отказы — до записи. Блокировки — прохождение, затем занятие.
+	"""
+	занятие = _своё_занятие(session)
+	релиз, ключ = _открытое_занятие(занятие)
+	нити, версия = index.нити_и_версия(релиз)
+	состояние = _состояние_проверки(занятие, нити, entry_check.записан(занятие.student, занятие.course))
+	if состояние == "recorded":
+		raise _итог_уже_записан(session)
+	if состояние == "none":
+		raise Отказ(ПРОВЕРКА_НЕ_НУЖНА, "В этом курсе входной проверки нет", session=session)
+	выдано = [н["key"] for н in entry_check.выданные(нити, bool(занятие.web_chat), нитей_в_вебе())]
+	try:
+		строки = entry_check.разобрать(нити, выдано, status, strands)
+		summary = entry_check.текст(summary, "summary")
+		поправка = entry_check.текст(learner_correction, "learner_correction")
+	except ValueError as ошибка:
+		поле = str(ошибка)
+		# Нитей не хватает или лишние — агенту список выданных.
+		подробности = {"strands": выдано} if поле == "strands" else {}
+		raise Отказ(
+			ПРОВЕРКА_НЕВЕРНА,
+			"Итог проверки не сходится с выданными нитями курса",
+			field=поле,
+			session=session,
+			**подробности,
+		) from None
+	if status == "done" and not summary:
+		raise Отказ(
+			ПРОВЕРКА_НЕВЕРНА, "Нужен summary — итог, как его услышал ученик", field="summary", session=session
+		)
+	if длинное := entry_check.длинное(summary, поправка, строки):
+		поле, предел = длинное
+		raise Отказ(
+			ПРОВЕРКА_НЕВЕРНА,
+			f"Итог проверки — компактная запись: {поле} не длиннее {предел} знаков",
+			field=поле,
+			limit=предел,
+			session=session,
+		)
+	# Сообщение Frappe «must be unique» ложится в журнал до исключения; в ответ с отказом оно не идёт.
+	сообщений = len(frappe.local.message_log)
+	try:
+		run = _прохождение_занятия(занятие, ключ)
+		entry_check.записать(занятие, релиз, версия, status, summary, поправка, строки)
+		шаг = _шаг_с_компетенциями(
+			прохождения.следующий_шаг(run, _квиз_обязателен(занятие.student, занятие.course, релиз, ключ)),
+			занятие.student,
+			занятие.course,
+			релиз,
+			ключ,
+		)
+		занятие.отметить_активность()
+	except frappe.QueryDeadlockError:
+		# Why: как у `mark_goal` — прохождение читается с блокировкой, гонку MariaDB стенда
+		# отдаёт взаимоблокировкой; транзакция испорчена.
+		frappe.db.rollback()
+		frappe.local.message_log = frappe.local.message_log[:сообщений]
+		raise Отказ(ЗАНЯТО, "Урок сейчас меняет другой запрос — повторите", session=session) from None
+	except (frappe.UniqueValidationError, frappe.DuplicateEntryError):
+		# Why: второй итог по курсу, записанный одновременным вызовом, держит только уникальный
+		# индекс (`install.обеспечить_индекс_проверок`).
+		frappe.db.rollback()
+		frappe.local.message_log = frappe.local.message_log[:сообщений]
+		raise _итог_уже_записан(session) from None
+	return {"status": status, "strands": строки, "next_step": шаг}
+
+
+def _итог_уже_записан(session: str) -> Отказ:
+	return Отказ(
+		ПРОВЕРКА_ЗАПИСАНА, "Итог входной проверки уже записан; поправку ученика — remember", session=session
+	)
 
 
 def _урок_занятия(занятие) -> tuple[str, str]:
@@ -1593,6 +1732,7 @@ def complete_lesson(session: str) -> dict:
 			session=session,
 			status=занятие.status,
 		)
+	_требовать_проверку(занятие, релиз)
 	try:
 		run = _прохождение_занятия(занятие, ключ)
 		if run.release != релиз:
@@ -1803,6 +1943,7 @@ def request_quiz(session: str) -> dict:
 	занятие = _своё_занятие(session)
 	релиз, ключ = _урок_занятия(занятие)
 	_требовать_доступ_к_курсу(занятие.student, занятие.course)
+	_требовать_проверку(занятие, релиз)
 	# Why: сданный квиз закрывает урок (`quiz.отметить_урок_пройденным`) — в уроке с картой
 	# компетенций это был бы обход проверки компетенций (learning-services#809).
 	if index.компетенции_урока(релиз, ключ):

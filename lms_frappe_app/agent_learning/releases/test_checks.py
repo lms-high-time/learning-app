@@ -6,7 +6,7 @@
 import unittest
 
 from lms_frappe_app.agent_learning.releases import checks
-from lms_frappe_app.tests.release_sample import перевести, пример_релиза, с_компетенциями
+from lms_frappe_app.tests.release_sample import перевести, пример_релиза, с_входной_проверкой, с_компетенциями
 
 
 def _коды(релиз) -> list[str]:
@@ -36,6 +36,13 @@ def _пакет_неполный(р) -> None:
 	р["agent"]["lessons"]["l-3"] = "срез строкой"
 
 
+def _нить_с_чужим_уроком(р) -> None:
+	"""Нить ссылается на урок, которого в релизе нет; уроки пакета не объект — нити сверяются и так."""
+	с_входной_проверкой(р)
+	р["agent"]["lessons"] = ["не", "объект"]
+	р["agent"]["entry_check"]["strands"][1]["lessons"].append("l-9")
+
+
 class TestПроверкиРелиза(unittest.TestCase):
 	def test_релиз_без_проблем(self):
 		"""Правки, после которых релиз чист: ни критичных проблем, ни предупреждений."""
@@ -56,6 +63,10 @@ class TestПроверкиРелиза(unittest.TestCase):
 			"релиз без пакета агента": lambda р: р.pop("agent"),
 			"перевод карточки и всех глав": перевести,
 			"цели уроков по компетенциям каталога": с_компетенциями,
+			"нити входной проверки": с_входной_проверкой,
+			"уроки нити не список": lambda р: р["agent"].update(
+				entry_check={"strands": [{"key": "EC2", "lessons": "l-9"}]}
+			),
 		}.items():
 			with self.subTest(случай):
 				р = пример_релиза()
@@ -162,11 +173,40 @@ class TestПроверкиРелиза(unittest.TestCase):
 				),
 				{"code": "broken_ref", "where": "agent.lessons.l-3.sections", "key": "nope"},
 			),
+			(
+				"урок нити не из релиза",
+				_нить_с_чужим_уроком,
+				{"code": "broken_ref", "where": "agent.entry_check.strands[EC1].lessons", "key": "l-9"},
+			),
 		):
 			with self.subTest(случай):
 				р = пример_релиза()
 				правка(р)
 				self.assertEqual(checks.проблемы(р)[0], [проблема])
+
+	def test_форма_нитей_входной_проверки(self):
+		"""Нить не объект или без непустого строкового ключа — `entry_check_shape` с номером
+		нити, её уроки не сверяются; повтор ключа — `duplicate_key`."""
+		где = "agent.entry_check.strands"
+		for случай, нити, проблемы in (
+			("нить строкой", ["нить строкой"], [{"code": "entry_check_shape", "where": где, "index": 0}]),
+			(
+				"нить без ключа, урок не из релиза",
+				[{"key": "EC1", "lessons": ["l-1"]}, {"lessons": ["l-9"]}],
+				[{"code": "entry_check_shape", "where": где, "index": 1}],
+			),
+			("ключ не строка", [{"key": 7}], [{"code": "entry_check_shape", "where": где, "index": 0}]),
+			("ключ пустой", [{"key": ""}], [{"code": "entry_check_shape", "where": где, "index": 0}]),
+			(
+				"повтор ключа",
+				[{"key": "EC1"}, {"key": "EC2"}, {"key": "EC1"}],
+				[{"code": "duplicate_key", "where": где, "key": "EC1"}],
+			),
+		):
+			with self.subTest(случай):
+				р = пример_релиза()
+				р["agent"]["entry_check"] = {"strands": нити}
+				self.assertEqual(checks.проблемы(р)[0], проблемы)
 
 	def test_запись_раздела_в_релизе_без_документа(self):
 		р = пример_релиза()

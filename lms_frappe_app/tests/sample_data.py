@@ -356,6 +356,7 @@ def политика_по_умолчанию() -> None:
 			"homework_saves_per_hour": 30,
 			"student_files_quota_mb": 200,
 			"web_demo_lessons": 2,
+			"entry_check_web_strands": 3,
 			"agent_service_url": get_url().rstrip("/"),
 		}
 	)

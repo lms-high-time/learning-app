@@ -57,6 +57,7 @@ from lms_frappe_app.agent_learning.constants import ЧЛЕНСТВО_ДЕЙСТ�
 	("Agent Quiz Event", "session"): УДАЛИТЬ,
 	("Agent Competency Event", "session"): УДАЛИТЬ,
 	("Agent Competency Event", "audited"): УДАЛИТЬ,
+	("Agent Entry Check", "session"): УДАЛИТЬ,
 	("Agent Session Event", "session"): УДАЛИТЬ,
 	# Засчёт цели ссылается на подтверждение того же ученика из другого курса (learning-services#826).
 	("Agent Session Event", "credited_by"): УДАЛИТЬ,

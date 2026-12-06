@@ -1,0 +1,170 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-12-06 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "student",
+  "course",
+  "status",
+  "recorded_at",
+  "web_chat",
+  "session",
+  "release",
+  "release_version",
+  "sb_result",
+  "summary",
+  "learner_correction",
+  "strands",
+  "sb_archive",
+  "archived_student",
+  "archived_at"
+ ],
+ "fields": [
+  {
+   "fieldname": "student",
+   "fieldtype": "Link",
+   "label": "Ученик",
+   "options": "User",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "course",
+   "fieldtype": "Link",
+   "label": "Курс",
+   "options": "LMS Course",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Итог",
+   "options": "done\ndeclined",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "recorded_at",
+   "fieldtype": "Datetime",
+   "label": "Когда",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "web_chat",
+   "fieldtype": "Check",
+   "label": "В веб-чате",
+   "default": "0",
+   "read_only": 1
+  },
+  {
+   "fieldname": "session",
+   "fieldtype": "Link",
+   "label": "Занятие",
+   "options": "Agent Learning Session",
+   "read_only": 1
+  },
+  {
+   "fieldname": "release",
+   "fieldtype": "Link",
+   "label": "Релиз",
+   "options": "Agent Course Release",
+   "read_only": 1
+  },
+  {
+   "fieldname": "release_version",
+   "fieldtype": "Int",
+   "label": "Версия релиза",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sb_result",
+   "fieldtype": "Section Break",
+   "label": "Итог проверки"
+  },
+  {
+   "fieldname": "summary",
+   "fieldtype": "Small Text",
+   "label": "Сводка",
+   "ignore_xss_filter": 1,
+   "report_hide": 1,
+   "print_hide": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "learner_correction",
+   "fieldtype": "Small Text",
+   "label": "Поправка ученика",
+   "ignore_xss_filter": 1,
+   "report_hide": 1,
+   "print_hide": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "strands",
+   "fieldtype": "Table",
+   "label": "Нити",
+   "options": "Agent Entry Check Strand",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sb_archive",
+   "fieldtype": "Section Break",
+   "label": "Архив",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "archived_student",
+   "fieldtype": "Link",
+   "label": "Ученик до сброса",
+   "options": "User",
+   "description": "Итог заархивирован сбросом прогресса: ученик перенесён сюда, поле «Ученик» пусто.",
+   "read_only": 1
+  },
+  {
+   "fieldname": "archived_at",
+   "fieldtype": "Datetime",
+   "label": "Сброшено",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "links": [],
+ "modified": "2026-12-06 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Agent Learning",
+ "name": "Agent Entry Check",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Moderator"
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "recorded_at",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "course"
+}
