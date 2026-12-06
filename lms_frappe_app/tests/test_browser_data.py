@@ -1,14 +1,14 @@
 # Copyright (c) 2026, NikoMusaev and Contributors
 # See license.txt
 
-"""Данные сайта в браузере: выход и приватные файлы (learning-services#688)."""
+"""Данные сайта в браузере: приватные файлы, конец сессии (learning-services#688, #866)."""
 
 import frappe
 from frappe.tests import IntegrationTestCase, UnitTestCase
 from frappe.utils import set_request
 from werkzeug.wrappers import Response
 
-from lms_frappe_app.browser_data import CLEAR_SITE_DATA, заголовки_ответа, запомнить_выход
+from lms_frappe_app.browser_data import заголовки_ответа
 from lms_frappe_app.tests.sample_data import создать_ученика
 
 
@@ -18,7 +18,6 @@ class _ЗапросНаВремя:
 	def setUp(self):
 		super().setUp()
 		self.прежнее = {имя: getattr(frappe.local, имя, None) for имя in self.ИМЕНА}
-		self.addCleanup(frappe.local.flags.pop, "выход_из", None)
 		self.addCleanup(frappe.local.response.pop, "session_expired", None)
 
 	def tearDown(self):
@@ -29,53 +28,6 @@ class _ЗапросНаВремя:
 
 
 class UnitTestBrowserData(_ЗапросНаВремя, UnitTestCase):
-	def test_только_кэш(self):
-		"""Браузер стирает по заголовку только HTTP-кэш. С `"storage"` Chrome
-		держал ответ на выход бесконечно и не применял из него `Set-Cookie`:
-		старый `sid` оставался, и каждый следующий ответ со SessionExpired висел
-		так же (learning-services#866). Хранилище чистит фронтенд."""
-		self.assertEqual(CLEAR_SITE_DATA, '"cache"')
-
-	def test_очистка_после_выхода(self):
-		"""Заголовок — только когда вышла сама сессия запроса: при выходе «за
-		другого» (отключение пользователя администратором) сессия остаётся
-		администратора, и его браузер не трогается."""
-		случаи = {
-			"свой выход": ("student@example.com", "Guest", True),
-			"выход за другого": ("Administrator", "Administrator", False),
-			"без выхода": (None, "Guest", False),
-			"выход гостя": ("Guest", "Guest", False),
-		}
-		for что, (вышел, после, очистка) in случаи.items():
-			with self.subTest(что):
-				set_request(method="POST", path="/api/method/logout")
-				frappe.local.flags.pop("выход_из", None)
-				if вышел:
-					frappe.set_user(вышел)
-					запомнить_выход()
-				frappe.set_user(после)
-				ответ = Response()
-
-				заголовки_ответа(ответ, frappe.request)
-
-				self.assertEqual(ответ.headers.get("Clear-Site-Data"), CLEAR_SITE_DATA if очистка else None)
-
-	def test_очистка_когда_сессия_истекла(self):
-		"""Пришёл `sid`, которого уже нет: Frappe отвечает гостю с
-		`session_expired`, и браузер стирает данные сайта."""
-		for что, истекла in (("истекла", True), ("жива", False)):
-			with self.subTest(что):
-				set_request(path="/lms/courses")
-				frappe.local.flags.pop("выход_из", None)
-				frappe.local.response.pop("session_expired", None)
-				if истекла:
-					frappe.local.response["session_expired"] = 1
-				ответ = Response()
-
-				заголовки_ответа(ответ, frappe.request)
-
-				self.assertEqual(ответ.headers.get("Clear-Site-Data"), CLEAR_SITE_DATA if истекла else None)
-
 	def test_приватные_файлы_не_кэшируются(self):
 		"""`no-store` вместо `private,max-age=3600` Frappe; прочие ответы — как были."""
 		случаи = {
@@ -93,15 +45,16 @@ class UnitTestBrowserData(_ЗапросНаВремя, UnitTestCase):
 
 				self.assertEqual(ответ.headers["Cache-Control"], итог)
 
-	def test_хуки_подключены(self):
-		self.assertIn("lms_frappe_app.browser_data.запомнить_выход", frappe.get_hooks("on_logout"))
+	def test_хук_подключён(self):
 		self.assertIn("lms_frappe_app.browser_data.заголовки_ответа", frappe.get_hooks("after_request"))
 
 
-class IntegrationTestLogoutClearsSiteData(_ЗапросНаВремя, IntegrationTestCase):
-	def test_выход_очищает_данные_сайта(self):
-		"""Сквозь `LoginManager.logout`: хук `on_logout` видит выходящего, а к
-		`after_request` сессия запроса уже гостевая."""
+class IntegrationTestSessionEndHeaders(_ЗапросНаВремя, IntegrationTestCase):
+	"""Конец сессии без `Clear-Site-Data`: Chrome на Android держал такой ответ
+	бесконечно и не применял из него `Set-Cookie` — выход зависал, старый `sid`
+	оставался (learning-services#866)."""
+
+	def test_выход_без_clear_site_data(self):
 		from frappe.auth import CookieManager, LoginManager
 
 		пользователь = создать_ученика(f"logout-data-{frappe.generate_hash(length=8)}@example.com")
@@ -114,11 +67,10 @@ class IntegrationTestLogoutClearsSiteData(_ЗапросНаВремя, Integrati
 		frappe.local.login_manager.logout()
 		заголовки_ответа(ответ, frappe.request)
 
-		self.assertEqual(ответ.headers.get("Clear-Site-Data"), CLEAR_SITE_DATA)
+		self.assertNotIn("Clear-Site-Data", ответ.headers)
 
-	def test_пришедший_sid_без_сессии_очищает_данные_сайта(self):
-		"""Сквозь `Session`: сессию удалили (истекла, завершена с другого
-		устройства), а браузер пришёл с её `sid`."""
+	def test_пришедший_sid_без_сессии_без_clear_site_data(self):
+		"""Сессию удалили (выход, срок, другое устройство), а браузер пришёл с её `sid`."""
 		from frappe.auth import CookieManager
 		from frappe.sessions import Session
 
@@ -130,4 +82,5 @@ class IntegrationTestLogoutClearsSiteData(_ЗапросНаВремя, Integrati
 
 		заголовки_ответа(ответ, frappe.request)
 
-		self.assertEqual(ответ.headers.get("Clear-Site-Data"), CLEAR_SITE_DATA)
+		self.assertTrue(frappe.local.response.get("session_expired"))
+		self.assertNotIn("Clear-Site-Data", ответ.headers)
