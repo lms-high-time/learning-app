@@ -150,3 +150,34 @@ class IntegrationTestEntryCheck(IntegrationTestCase):
 		self.assertEqual(
 			frappe.db.get_value(ПРОВЕРКА, {"student": self.ученик}, ["status", "web_chat"]), ("declined", 1)
 		)
+
+	# --- entry_check_pending ---
+
+	def test_первый_урок_не_закрыть_без_итога(self):
+		"""Методы урока отказывают, пока первый урок ждёт итога, и ничего не пишут; после итога —
+		отказывают по своей причине."""
+		занятие = self.занятие()
+		методы = {
+			"mark_goal": lambda: student.mark_goal(занятие, "term:T1", "done", "Назвал термин"),
+			"request_quiz": lambda: student.request_quiz(занятие),
+			"complete_lesson": lambda: student.complete_lesson(занятие),
+		}
+		for имя, вызов in методы.items():
+			with self.subTest(имя):
+				self.отказ(вызов(), student.ПРОВЕРКА_НЕ_ПРОВЕДЕНА)
+		run = frappe.db.get_value("Agent Learning Session", занятие, "run")
+		self.assertIsNone(frappe.db.get_value("Agent Lesson Run", run, "started_at"))
+
+		self.данные(self.записать(занятие))
+		for имя, код in (("request_quiz", "goals_open"), ("complete_lesson", "goals_open")):
+			with self.subTest(f"{имя} после итога"):
+				self.отказ(методы[имя](), код)
+		self.данные(методы["mark_goal"]())
+
+	def test_без_проверки_методы_не_отказывают(self):
+		for имя, занятие in (
+			("курс без нитей", self.занятие("l-1", self.без_нитей)),
+			("не первый урок", self.занятие("l-2")),
+		):
+			with self.subTest(имя):
+				self.данные(student.mark_goal(занятие, "term:T1", "done", "Назвал термин"))
