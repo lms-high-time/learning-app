@@ -14,7 +14,12 @@ from lms_frappe_app.agent_learning.releases.course_guard import ИЗ_РЕЛИЗ�
 from lms_frappe_app.agent_learning.runs import service as прохождения
 from lms_frappe_app.api import student
 from lms_frappe_app.tests.catalog_sample import ключи_примера, поверх_опубликованного, пример_каталога
-from lms_frappe_app.tests.release_sample import пример_релиза, релиз_двух_целей, с_каталогом_компетенций
+from lms_frappe_app.tests.release_sample import (
+	пример_релиза,
+	релиз_двух_целей,
+	с_входной_проверкой,
+	с_каталогом_компетенций,
+)
 from lms_frappe_app.tests.sample_data import (
 	добавить_в_организацию,
 	зачислить,
@@ -24,6 +29,7 @@ from lms_frappe_app.tests.sample_data import (
 	отметить_все_пункты,
 	политика_по_умолчанию,
 	создать_занятие,
+	создать_курс,
 	создать_организацию,
 	создать_урок,
 	создать_ученика,
@@ -96,6 +102,8 @@ class IntegrationTestStartLesson(IntegrationTestCase):
 
 	def test_урок_пакет_и_квиз_из_релиза(self):
 		данные = self.старт(lesson=self.урок)
+
+		self.assertNotIn("entry_check", данные, "у курса нет нитей входной проверки")
 
 		self.assertEqual(
 			данные["lesson"],
@@ -466,6 +474,102 @@ class IntegrationTestStartLesson(IntegrationTestCase):
 		)
 		self.assertEqual([(б["artifact"], б["key"]) for б in блоки], [("notebook", "rules")])
 		self.assertEqual(self.старт(lesson=урок_релиза(self.курс, "l-3"))["artifact_blocks"], [])
+
+
+class IntegrationTestStartLessonEntryCheck(IntegrationTestCase):
+	"""Блок `entry_check` старта (learning-services#871). Когда проверка нужна и что в блоке —
+	правила `agent_learning.entry_check`; здесь — проводка."""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		frappe.set_user("Administrator")
+		cls.курс, cls.релиз = курс_из_релиза(
+			релиз=с_входной_проверкой(пример_релиза(f"entry-{frappe.generate_hash(length=6)}"), ещё=2)
+		)
+
+	def setUp(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		политика_по_умолчанию()
+		self.ученик = создать_ученика(f"entry-start-{frappe.generate_hash(length=6)}@example.com")
+		зачислить_на_курс(self.ученик, self.курс)
+		frappe.set_user(self.ученик)
+
+	def старт(self, ключ: str, **параметры) -> dict:
+		ответ = student.start_lesson(lesson=урок_релиза(self.курс, ключ), frame=False, **параметры)
+		self.assertTrue(ответ["ok"], ответ)
+		return ответ["data"]
+
+	def итог(self, курс: str, **поля) -> str:
+		frappe.set_user("Administrator")
+		try:
+			return frappe.get_doc(
+				{
+					"doctype": "Agent Entry Check",
+					"student": self.ученик,
+					"course": курс,
+					"status": "done",
+					"release_version": 1,
+					"summary": "Итог ученика",
+					"strands": [
+						{"strand": "EC2", "text": "Нить EC2.", "level": "weak", "source": "asked", "note": "Путает"},
+						{"strand": "EC1", "text": "Нить EC1.", "level": "solid", "source": "asked"},
+					],
+					**поля,
+				}
+			).insert(ignore_permissions=True).name
+		finally:
+			frappe.set_user(self.ученик)
+
+	def test_первый_урок_ждёт_проверки(self):
+		данные = self.старт("l-1")
+		self.assertEqual(данные["next_step"], {"kind": "entry_check"})
+		self.assertEqual(данные["entry_check"]["status"], "pending")
+		self.assertEqual([н["key"] for н in данные["entry_check"]["strands"]], ["EC2", "EC1", "EC3", "EC4"])
+		self.assertEqual(данные["entry_check"]["prior"], [])
+
+		with self.subTest("веб-чат — первые нити по настройке"):
+			веб = self.старт("l-1", channel="web")["entry_check"]
+			self.assertEqual([н["key"] for н in веб["strands"]], ["EC2", "EC1", "EC3"])
+
+		with self.subTest("не первый урок"):
+			self.assertNotIn("entry_check", self.старт("l-2"))
+
+	def test_итог_на_каждом_уроке(self):
+		self.итог(self.курс)
+		for ключ, этого_урока in (("l-1", ["EC2"]), ("l-2", ["EC1"])):
+			with self.subTest(ключ):
+				данные = self.старт(ключ)
+				self.assertEqual(данные["entry_check"]["status"], "done")
+				self.assertEqual(данные["entry_check"]["summary"], "Итог ученика")
+				self.assertEqual(
+					[с["strand"] for с in данные["entry_check"]["strands"] if с["this_lesson"]], этого_урока
+				)
+				self.assertEqual(данные["next_step"]["kind"], "goal")
+
+	def test_начатому_курсу_проверки_нет(self):
+		run = прохождения.прохождение(self.ученик, self.курс, "l-2")
+		прохождения.отметить(run.name, "term:T1", "done", "Назвал термин")
+		self.assertNotIn("entry_check", self.старт("l-1"))
+
+	def test_итог_другого_курса_в_прошлых(self):
+		другой = создать_курс(f"Прошлый курс {frappe.generate_hash(length=6)}")
+		self.итог(другой, status="declined")
+		[прошлый] = self.старт("l-1")["entry_check"]["prior"]
+		self.assertEqual(
+			{к: в for к, в in прошлый.items() if к != "recorded_at"},
+			{
+				"course": другой,
+				"course_title": frappe.db.get_value("LMS Course", другой, "title"),
+				"status": "declined",
+				"summary": "Итог ученика",
+				"strands": [
+					{"text": "Нить EC2.", "level": "weak", "note": "Путает"},
+					{"text": "Нить EC1.", "level": "solid", "note": ""},
+				],
+			},
+		)
+		self.assertTrue(прошлый["recorded_at"])
 
 
 class IntegrationTestStartLessonChoice(IntegrationTestCase):

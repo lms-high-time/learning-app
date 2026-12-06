@@ -19,7 +19,7 @@ from frappe.model.delete_doc import delete_dynamic_links
 from frappe.query_builder import Order
 from frappe.utils import getdate, now_datetime, nowdate
 
-from lms_frappe_app.agent_learning import announcements, html_text, quiz, release_quiz
+from lms_frappe_app.agent_learning import announcements, entry_check, html_text, quiz, release_quiz
 from lms_frappe_app.agent_learning import homework as домашка
 from lms_frappe_app.agent_learning import signals as сигналы
 from lms_frappe_app.agent_learning.access import (
@@ -75,6 +75,7 @@ from lms_frappe_app.agent_learning.doctype.agent_learning_settings.agent_learnin
 	пробные_уроки_ученика,
 	пробных_уроков,
 	веб_уроки_ученика,
+	нитей_в_вебе,
 )
 from lms_frappe_app.agent_learning.errors import (
 	ЗАНЯТО,
@@ -439,7 +440,7 @@ def start_lesson(
 	# (learning-services#809).
 	есть_квиз = index.есть_вопросы(релиз, ключ) and not цели_компетенций
 	квиз_обязателен = bool(есть_квиз and политика["quiz_required"])
-	рамка = index.рамка(релиз)
+	рамка, нити = index.рамка_и_нити(релиз)
 	история = прохождения.история(ученик, курс, ключ, глубина_переноса())
 	# Итоги репортов — только новые: показанный итог второй раз не приходит.
 	итоги = _репорты_ученика(ученик, course=курс, только_новые_итоги=True)
@@ -504,6 +505,10 @@ def start_lesson(
 	}
 	if _флаг(frame):
 		ответ["course_frame"] = рамка
+	if нити and (проверка := _входная_проверка(занятие, релиз, ключ, нити)):
+		ответ["entry_check"] = проверка
+		if проверка["status"] == "pending":
+			ответ["next_step"] = {"kind": "entry_check"}
 	if channel == "web":
 		# Шапке веб-чата — место урока в курсе и остаток пробы
 		# (learning-services#404). Своему агенту — нет: пробы у него не
@@ -514,6 +519,28 @@ def start_lesson(
 	# ученика, так и не дойдя до агента.
 	_отметить_показанные(итоги)
 	return ответ
+
+
+def _входная_проверка(занятие, релиз: str, ключ: str, нити: list) -> dict | None:
+	"""Блок `entry_check` старта (learning-services#871): нити и прошлые итоги, пока проверка ждёт
+	итога, записанный итог — на каждом уроке курса; проверки нет — `None`.
+
+	Нити выдаются по отметке веб-чата на занятии, а не по каналу вызова: по ней же
+	`record_entry_check` решает, какие нити были выданы. Начат ли курс, читается, только когда
+	решает ответ.
+	"""
+	итог = entry_check.итог(занятие.student, занятие.course)
+	первый = index.ключи_уроков(релиз)[0]
+	начат = not итог and ключ == первый and entry_check.курс_начат(занятие.student, занятие.course)
+	состояние = entry_check.состояние(нити, ключ, первый, итог is not None, начат)
+	if состояние == "recorded":
+		return entry_check.блок_итога(*итог, нити, ключ)
+	if состояние == "pending":
+		return entry_check.блок_ожидания(
+			entry_check.выданные(нити, bool(занятие.web_chat), нитей_в_вебе()),
+			entry_check.прошлые(занятие.student, занятие.course),
+		)
+	return None
 
 
 def _компетенции_старта(

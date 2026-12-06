@@ -9,7 +9,12 @@
 
 import json
 
+import frappe
+
 from lms_frappe_app.agent_learning.competencies.evidence import ПРЕДЕЛ_ТЕКСТА
+
+ПРОВЕРКА = "Agent Entry Check"
+НИТЬ = "Agent Entry Check Strand"
 
 УРОВНИ = ("solid", "partial", "weak", "unchecked")
 #: Источники уровня, которые присылает агент; `not_offered` ставит только сервер.
@@ -152,3 +157,109 @@ def блок_итога(запись: dict, строки: list[dict], нити: 
 		"learner_correction": запись["learner_correction"],
 		"strands": [{**с, "this_lesson": ключ_урока in уроки.get(с["strand"], [])} for с in строки],
 	}
+
+
+def итог(ученик: str, курс: str) -> tuple[dict, list[dict]] | None:
+	"""Записанный итог ученика по курсу и его строки по порядку; нет — `None`. Архивный итог не
+	находится: ученик у него стёрт."""
+	запись = frappe.db.get_value(
+		ПРОВЕРКА,
+		{"student": ученик, "course": курс},
+		["name", "status", "recorded_at", "release_version", "summary", "learner_correction"],
+		as_dict=True,
+	)
+	if not запись:
+		return None
+	строки = frappe.get_all(
+		НИТЬ,
+		filters={"parenttype": ПРОВЕРКА, "parent": запись.name},
+		fields=["strand", "text", "level", "source", "prior_ref", "note", "misconceptions"],
+		order_by="idx asc",
+	)
+	return (
+		{
+			"status": запись.status,
+			"recorded_at": _дата(запись.recorded_at),
+			"release_version": запись.release_version,
+			"summary": запись.summary or "",
+			"learner_correction": запись.learner_correction or "",
+		},
+		[
+			{
+				"strand": с.strand,
+				"text": с.text or "",
+				"level": с.level,
+				"source": с.source,
+				"prior_ref": с.prior_ref or "",
+				"note": с.note or "",
+				"misconceptions": _список(с.misconceptions),
+			}
+			for с in строки
+		],
+	)
+
+
+def записан(ученик: str, курс: str) -> bool:
+	return bool(frappe.db.exists(ПРОВЕРКА, {"student": ученик, "course": курс}))
+
+
+def курс_начат(ученик: str, курс: str) -> bool:
+	"""Есть урок курса с отметкой: `started_at` прохождения ставит первая отметка не `open`, а не
+	старт урока."""
+	return bool(
+		frappe.db.exists("Agent Lesson Run", {"student": ученик, "course": курс, "started_at": ("is", "set")})
+	)
+
+
+def прошлые(ученик: str, курс: str) -> list[dict]:
+	"""Итоги ученика по другим курсам, свежие вперёд: `{course, course_title, recorded_at, status,
+	summary, strands: [{text, level, note}]}`. Строки и названия курсов — по выборке на все итоги."""
+	записи = frappe.get_all(
+		ПРОВЕРКА,
+		filters={"student": ученик, "course": ("!=", курс)},
+		fields=["name", "course", "recorded_at", "status", "summary"],
+		order_by="recorded_at desc, name desc",
+	)
+	if not записи:
+		return []
+	строки: dict[str, list[dict]] = {}
+	for с in frappe.get_all(
+		НИТЬ,
+		filters={"parenttype": ПРОВЕРКА, "parent": ("in", [з.name for з in записи])},
+		fields=["parent", "text", "level", "note"],
+		order_by="parent asc, idx asc",
+	):
+		строки.setdefault(с.parent, []).append({"text": с.text or "", "level": с.level, "note": с.note or ""})
+	названия = dict(
+		frappe.get_all(
+			"LMS Course",
+			filters={"name": ("in", list({з.course for з in записи}))},
+			fields=["name", "title"],
+			as_list=True,
+		)
+	)
+	return [
+		{
+			"course": з.course,
+			"course_title": названия.get(з.course),
+			"recorded_at": _дата(з.recorded_at),
+			"status": з.status,
+			"summary": з.summary or "",
+			"strands": строки.get(з.name, []),
+		}
+		for з in записи
+	]
+
+
+def _дата(значение) -> str | None:
+	return значение.isoformat() if значение else None
+
+
+def _список(значение) -> list:
+	"""JSON-поле строкой или уже разобранное; не список — `[]`."""
+	if isinstance(значение, str):
+		try:
+			значение = json.loads(значение)
+		except ValueError:
+			return []
+	return значение if isinstance(значение, list) else []

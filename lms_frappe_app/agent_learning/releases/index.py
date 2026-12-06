@@ -583,6 +583,12 @@ def нити(релиз: str) -> list[dict]:
 	return _список_json(frappe.db.get_value(РЕЛИЗ, релиз, "agent_entry_check"))
 
 
+def рамка_и_нити(релиз: str) -> tuple[dict, list[dict]]:
+	"""`рамка` и `нити` релиза одной выборкой: обе нужны каждому старту урока."""
+	рамка_курса, нити_проверки = frappe.db.get_value(РЕЛИЗ, релиз, ["agent_frame", "agent_entry_check"])
+	return _из_json(рамка_курса), _список_json(нити_проверки)
+
+
 def ключи_рамки(рамка_курса: dict) -> list[str]:
 	"""Ключи «что выяснять об ученике» (`learn_about_student[].key`) по порядку
 	пакета — по рамке, уже прочитанной `рамка`.
