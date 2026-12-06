@@ -16,6 +16,7 @@ import frappe
 from frappe.integrations import oauth2_logins
 from frappe.tests import IntegrationTestCase, UnitTestCase
 from frappe.utils import set_request
+from frappe.utils.oauth import create_oauth_state
 from frappe.utils.password import get_decrypted_password
 
 from lms_frappe_app import google_login
@@ -189,7 +190,7 @@ class IntegrationTestGoogleAccount(IntegrationTestCase):
 				patch("frappe.respond_as_web_page") as страница,
 				patch.object(google_login.frappe, "logger") as журнал,
 			):
-				google_login.login_via_google(code="код", state="состояние")
+				google_login.login_via_google(code="код", state=create_oauth_state(None))
 
 				self.assertEqual(вход.called, впущен)
 				self.assertEqual(страница.called, not впущен)
@@ -222,7 +223,7 @@ class IntegrationTestGoogleAccount(IntegrationTestCase):
 				patch.object(google_login, "consume_oauth_state") as гашение,
 				patch("frappe.respond_as_web_page") as страница,
 			):
-				google_login.login_via_google(code="код", state="состояние")
+				google_login.login_via_google(code="код", state=create_oauth_state(None))
 
 				self.assertEqual(вход.called, впущен)
 				self.assertEqual(гашение.called, not впущен)
@@ -274,3 +275,47 @@ class IntegrationTestGoogleAccount(IntegrationTestCase):
 				self.assertEqual(проверка.called, наш)
 				self.assertEqual(отказ.called, not наш)
 				frappe_custom.assert_not_called()
+
+	def test_израсходованная_попытка_до_обмена_кода(self):
+		"""Повтор адреса возврата Google: Chrome на Android перезагружает его,
+		переключая «Версию для ПК» (learning-services#868). Вошедший уходит туда
+		же, куда вход, гость видит страницу Frappe об устаревшей попытке; код у
+		Google не меняется — старый он отвергнет."""
+		ученик = создать_ученика(f"google-{frappe.generate_hash(length=8)}@example.com")
+		self.addCleanup(frappe.set_user, "Administrator")
+		израсходованная = create_oauth_state("/lms")
+		google_login.consume_oauth_state(израсходованная)
+		for что, пользователь, state, итог in (
+			("вошедший, повтор", ученик, израсходованная, "редирект"),
+			("гость, повтор", "Guest", израсходованная, "страница"),
+			("гость, пустой state", "Guest", "", "страница"),
+			("гость, живая попытка", "Guest", create_oauth_state("/lms"), "вход"),
+		):
+			frappe.set_user(пользователь)
+			with (
+				self.subTest(что),
+				patch.object(
+					google_login,
+					"get_info_via_oauth",
+					return_value={"email": ученик, "verified_email": True, "id": "444"},
+				) as обмен,
+				patch.object(google_login, "login_oauth_user") as вход,
+				patch.object(google_login, "redirect_post_login") as редирект,
+				patch("frappe.respond_as_web_page") as страница,
+			):
+				google_login.login_via_google(code="код", state=state)
+
+				self.assertEqual(обмен.called, итог == "вход")
+				self.assertEqual(вход.called, итог == "вход")
+				self.assertEqual(редирект.called, итог == "редирект")
+				self.assertEqual(страница.called, итог == "страница")
+				if итог == "страница":
+					self.assertEqual(страница.call_args.kwargs["http_status_code"], 417)
+
+	def test_попытка_жива_не_гасит_state(self):
+		state = create_oauth_state(None)
+		self.assertTrue(google_login.попытка_жива(state))
+		self.assertTrue(google_login.попытка_жива(state))
+		self.assertEqual(google_login.consume_oauth_state(state), "")
+		self.assertFalse(google_login.попытка_жива(state))
+		self.assertFalse(google_login.попытка_жива(""))
