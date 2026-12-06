@@ -751,6 +751,7 @@ Your documents from the team “{0}”,Ваши документы из кома
 Your evaluation for the course {0} has been scheduled on {1} at {2} ({3} time).,Ваша оценка по курсу {0} назначена на {1} в {2} (время {3}).
 Your homework “{0}” for the lesson “{1}” in the course “{2}” has been sent back for changes. What to change:,Вам вернули домашнее задание «{0}» к уроку «{1}» курса «{2}». Что доделать:
 Your login ID is:,Ваш логин:
+Your login attempt is invalid or has expired. Please try again.,Попытка входа недействительна или устарела. Попробуйте ещё раз.
 Your password has expired. Set a new one.,Срок пароля истёк — задайте новый.
 Zoom,Zoom
 Zoom account deleted successfully,Аккаунт Zoom успешно удалён
