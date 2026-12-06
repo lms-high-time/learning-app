@@ -1511,8 +1511,9 @@ true`; при `false` ключа нет. **Пакет агента отдаёт 
 
 ## `lms_frappe_app.api.student.record_entry_check`
 
-Итог входной проверки в начале курса — по занятию урока, который ученик
-открыл в курсе первым; один раз на курс (learning-services#871). Двигает активность занятия, как `mark_goal`.
+Итог входной проверки — один раз на курс (learning-services#871). Проверка ждёт
+итога, пока курс не начат и итога нет, — на любом уроке курса; итог — по любому
+открытому занятию курса. Двигает активность занятия, как `mark_goal`.
 
 **Параметры:** `session`; `status` — `done` или `declined`; `strands` — список
 `{strand, level, source, prior_ref, note, misconceptions}` по выданным нитям:
@@ -1536,8 +1537,8 @@ true`; при `false` ключа нет. **Пакет агента отдаёт 
 
 **Отказы** — все до записи: те же, что у `mark_goal`, для занятия;
 `entry_check_recorded` — итог по курсу уже записан; `entry_check_not_needed` —
-у курса нет нитей проверки или курс уже начат; `entry_check_invalid` (с `field`; у длинного
-текста — и `limit`); `busy`.
+у курса нет нитей проверки или курс уже начат; `entry_check_invalid` (с `field`; при `field: strands` —
+и `strands`, ключи выданных нитей; у длинного текста — и `limit`); `busy`.
 
 ## `lms_frappe_app.api.student.my_competencies`
 

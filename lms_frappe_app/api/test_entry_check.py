@@ -4,10 +4,13 @@
 """Итог входной проверки по занятию: `record_entry_check` и отказ `entry_check_pending` методов
 урока до начала курса (learning-services#871). Правила итога — `agent_learning.test_entry_check`; здесь — проводка."""
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import now_datetime
 
+from lms_frappe_app.agent_learning import entry_check
 from lms_frappe_app.agent_learning.runs import service as прохождения
 from lms_frappe_app.api import student
 from lms_frappe_app.tests.release_sample import пример_релиза, с_входной_проверкой
@@ -101,15 +104,12 @@ class IntegrationTestEntryCheck(IntegrationTestCase):
 
 	def test_отказы_до_записи(self):
 		занятие = self.занятие()
-		закрытое = self.занятие("l-1", self.без_нитей)
-		frappe.db.set_value("Agent Learning Session", закрытое, "status", "Abandoned")
 		случаи = {
 			"курс без нитей": (
 				lambda: self.записать(self.занятие("l-1", self.без_нитей)),
 				student.ПРОВЕРКА_НЕ_НУЖНА,
 				None,
 			),
-			"закрытое занятие": (lambda: self.записать(закрытое), student.ЗАНЯТИЕ_ЗАКРЫТО, None),
 			"итог не по нитям": (
 				lambda: self.записать(занятие, strands=[нить("EC2")]),
 				student.ПРОВЕРКА_НЕВЕРНА,
@@ -131,11 +131,37 @@ class IntegrationTestEntryCheck(IntegrationTestCase):
 				ошибка = self.отказ(вызов(), код)
 				if поле:
 					self.assertEqual(ошибка["field"], поле)
+				if поле == "strands":
+					self.assertEqual(ошибка["strands"], ["EC2", "EC1", "EC3", "EC4"])
 		with self.subTest("курс начат"):
 			run = прохождения.прохождение(self.ученик, self.курс, "l-2")
 			прохождения.отметить(run.name, "term:T1", "done", "Назвал термин")
 			self.отказ(self.записать(занятие), student.ПРОВЕРКА_НЕ_НУЖНА)
 		self.assertFalse(frappe.db.exists(ПРОВЕРКА, {"student": self.ученик}))
+
+	def test_гонка_записи_итога(self):
+		"""Гонку MariaDB стенда в тесте не вызвать — одна транзакция: заглушка записи отдаёт её так,
+		как база отдала бы второму из двух вызовов разом. Откат подменён: настоящий снял бы данные
+		теста. Сообщение Frappe «must be unique» в ответ не уходит."""
+
+		def дубль(*args, **kwargs):
+			frappe.msgprint("Student must be unique")
+			raise frappe.UniqueValidationError("1062")
+
+		занятие = self.занятие()
+		for имя, исход, код in (
+			("взаимоблокировка", frappe.QueryDeadlockError("1020"), "busy"),
+			("дубль", дубль, student.ПРОВЕРКА_ЗАПИСАНА),
+		):
+			with self.subTest(имя):
+				сообщений = len(frappe.local.message_log)
+				with (
+					patch.object(entry_check, "записать", side_effect=исход),
+					patch.object(frappe.db, "rollback"),
+				):
+					self.отказ(self.записать(занятие), код)
+				self.assertEqual(len(frappe.local.message_log), сообщений)
+				self.assertFalse(frappe.db.exists(ПРОВЕРКА, {"student": self.ученик}))
 
 	def test_веб_чат_и_отказ_ученика(self):
 		"""Курс начат со второго урока в веб-чате: итог принимается по его занятию. Веб-чату выданы

@@ -158,6 +158,7 @@ class IntegrationTestИндексРелиза(IntegrationTestCase):
 		self.assertEqual(index.нити(self.релиз), [])
 		self.assertEqual(index.рамка_и_нити(с_нитями), (index.рамка(с_нитями), НИТИ_ПРОВЕРКИ))
 		self.assertEqual(index.рамка_и_нити(self.релиз), (index.рамка(self.релиз), []))
+		self.assertEqual(index.нити_и_версия(с_нитями), (НИТИ_ПРОВЕРКИ, 5))
 
 	# --- карта компетенций (learning-services#807) ---
 

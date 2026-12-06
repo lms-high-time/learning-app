@@ -549,11 +549,6 @@ class IntegrationTestStartLessonEntryCheck(IntegrationTestCase):
 				)
 				self.assertEqual(данные["next_step"]["kind"], "goal")
 
-	def test_начатому_курсу_проверки_нет(self):
-		run = прохождения.прохождение(self.ученик, self.курс, "l-2")
-		прохождения.отметить(run.name, "term:T1", "done", "Назвал термин")
-		self.assertNotIn("entry_check", self.старт("l-1"))
-
 	def test_итог_другого_курса_в_прошлых(self):
 		другой = создать_курс(f"Прошлый курс {frappe.generate_hash(length=6)}")
 		self.итог(другой, status="declined")

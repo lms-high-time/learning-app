@@ -11,8 +11,6 @@ import json
 
 import frappe
 
-from lms_frappe_app.agent_learning.competencies.evidence import ПРЕДЕЛ_ТЕКСТА
-
 ПРОВЕРКА = "Agent Entry Check"
 НИТЬ = "Agent Entry Check Strand"
 
@@ -22,6 +20,9 @@ from lms_frappe_app.agent_learning.competencies.evidence import ПРЕДЕЛ_Т�
 СТАТУСЫ = ("done", "declined")
 НЕ_ПРОВЕРЕНО = "unchecked"
 НЕ_ВЫДАНО = "not_offered"
+#: Предел свободного текста итога (`summary`, `learner_correction`, `note`): запись компактная,
+#: не стенограмма.
+ПРЕДЕЛ_ТЕКСТА = 1000
 #: `prior_ref` в схеме — `Data`, то есть varchar(140).
 ПРЕДЕЛ_ССЫЛКИ = 140
 
@@ -29,7 +30,8 @@ from lms_frappe_app.agent_learning.competencies.evidence import ПРЕДЕЛ_Т�
 def состояние(нити: list, записан: bool, курс_начат: bool) -> str:
 	"""`none` — проверки нет; `pending` — ждёт итога; `recorded` — итог есть.
 
-	Проверка — в начале курса: на уроке, который ученик открывает первым, каким бы он ни был.
+	Проверка ждёт итога, пока курс не начат и итога нет, — на любом уроке курса; итог — по любому
+	открытому занятию курса.
 	`Why:` порядок уроков внутри курса сервер не держит; проверка только на первом уроке
 	обходилась бы отметкой во втором. Начавшему курс до появления нитей проверка не нужна.
 	"""
@@ -87,7 +89,7 @@ def _строка(нить: dict, ответ: dict) -> dict:
 		raise ValueError(f"strands.{ключ}.level")
 	if источник not in ИСТОЧНИКИ:
 		raise ValueError(f"strands.{ключ}.source")
-	ссылка = _строковое(ответ.get("prior_ref"), f"strands.{ключ}.prior_ref")
+	ссылка = текст(ответ.get("prior_ref"), f"strands.{ключ}.prior_ref")
 	if источник == "prior" and not ссылка:
 		raise ValueError(f"strands.{ключ}.prior_ref")
 	заблуждения = ответ.get("misconceptions") or []
@@ -100,12 +102,14 @@ def _строка(нить: dict, ответ: dict) -> dict:
 		**_без_ответа(нить, источник),
 		"level": уровень,
 		"prior_ref": ссылка,
-		"note": _строковое(ответ.get("note"), f"strands.{ключ}.note"),
+		"note": текст(ответ.get("note"), f"strands.{ключ}.note"),
 		"misconceptions": list(dict.fromkeys(заблуждения)),
 	}
 
 
-def _строковое(значение, поле: str) -> str:
+def текст(значение, поле: str) -> str:
+	"""Свободный текст итога без краевых пробелов; не передан — пустая строка; не строка —
+	`ValueError(поле)`."""
 	if значение is None:
 		return ""
 	if not isinstance(значение, str):
@@ -132,11 +136,6 @@ def _без_ответа(нить: dict, источник: str) -> dict:
 		"note": "",
 		"misconceptions": [],
 	}
-
-
-def текст(значение) -> str:
-	"""Свободный текст итога из параметра метода; не передан — пустая строка."""
-	return str(значение).strip() if значение is not None else ""
 
 
 def длинное(summary: str, поправка: str, строки: list[dict]) -> tuple[str, int] | None:
@@ -208,7 +207,9 @@ def итог(ученик: str, курс: str) -> tuple[dict, list[dict]] | None
 	)
 
 
-def записать(занятие, релиз: str, статус: str, summary: str, поправка: str, строки: list[dict]) -> None:
+def записать(
+	занятие, релиз: str, версия: int, статус: str, summary: str, поправка: str, строки: list[dict]
+) -> None:
 	"""Итог проверки по занятию — строками `разобрать`, с версией релиза и отметкой веб-чата."""
 	frappe.get_doc(
 		{
@@ -217,7 +218,7 @@ def записать(занятие, релиз: str, статус: str, summary
 			"course": занятие.course,
 			"session": занятие.name,
 			"release": релиз,
-			"release_version": frappe.db.get_value("Agent Course Release", релиз, "version"),
+			"release_version": версия,
 			"status": статус,
 			"web_chat": 1 if занятие.web_chat else 0,
 			"summary": summary,
@@ -245,14 +246,20 @@ def курс_начат(ученик: str, курс: str) -> bool:
 	)
 
 
+#: Сколько итогов других курсов уходит в блок ожидания. `Why:` блок едет в каждый старт урока,
+#: пока проверка ждёт итога; без предела он рос бы с числом курсов ученика.
+ПРОШЛЫХ = 5
+
+
 def прошлые(ученик: str, курс: str) -> list[dict]:
-	"""Итоги ученика по другим курсам, свежие вперёд: `{course, course_title, recorded_at, status,
+	"""Итоги ученика по другим курсам — `ПРОШЛЫХ` последних, свежие вперёд: `{course, course_title, recorded_at, status,
 	summary, strands: [{text, level, note}]}`. Строки и названия курсов — по выборке на все итоги."""
 	записи = frappe.get_all(
 		ПРОВЕРКА,
 		filters={"student": ученик, "course": ("!=", курс)},
 		fields=["name", "course", "recorded_at", "status", "summary"],
 		order_by="recorded_at desc, name desc",
+		limit=ПРОШЛЫХ,
 	)
 	if not записи:
 		return []

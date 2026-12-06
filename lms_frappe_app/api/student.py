@@ -527,9 +527,8 @@ def start_lesson(
 
 
 def _входная_проверка(занятие, ключ: str, нити: list) -> dict | None:
-	"""Блок `entry_check` старта (learning-services#871): нити и прошлые итоги, пока проверка ждёт
-	итога — на любом уроке курса, открытом первым; записанный итог — на каждом уроке курса;
-	проверки нет — `None`.
+	"""Блок `entry_check` старта (learning-services#871): нити и прошлые итоги, пока курс не начат и
+	итога нет, — на любом уроке курса; записанный итог — на каждом уроке курса; проверки нет — `None`.
 
 	Нити выдаются по отметке веб-чата на занятии, а не по каналу вызова: по ней же
 	`record_entry_check` решает, какие нити были выданы.
@@ -553,8 +552,8 @@ def _состояние_проверки(занятие, нити: list, зап�
 
 
 def _требовать_проверку(занятие, релиз: str) -> None:
-	"""Отказ `entry_check_pending` на любом уроке курса, пока начало курса ждёт итога входной
-	проверки (learning-services#871). Отказ — до записи. У релиза без нитей — одна выборка.
+	"""Отказ `entry_check_pending` на любом уроке курса, пока курс не начат и итога входной проверки
+	нет (learning-services#871). Отказ — до записи. У релиза без нитей — одна выборка.
 	"""
 	if not (нити := index.нити(релиз)):
 		return
@@ -788,8 +787,8 @@ def record_entry_check(
 	summary: str | None = "",
 	learner_correction: str | None = "",
 ) -> dict:
-	"""Итог входной проверки начала курса — по занятию урока, который ученик открыл первым; один раз
-	на курс (learning-services#871).
+	"""Итог входной проверки — один раз на курс (learning-services#871). Проверка ждёт итога, пока
+	курс не начат и итога нет, — на любом уроке курса; итог — по любому открытому занятию курса.
 
 	Правила итога — `entry_check.разобрать`; нити, не выданные агенту (веб-чат), сервер
 	дописывает `unchecked`. Двигает активность занятия, как `mark_goal`, и отдаёт его же
@@ -797,7 +796,7 @@ def record_entry_check(
 	"""
 	занятие = _своё_занятие(session)
 	релиз, ключ = _открытое_занятие(занятие)
-	нити = index.нити(релиз)
+	нити, версия = index.нити_и_версия(релиз)
 	состояние = _состояние_проверки(занятие, нити, entry_check.записан(занятие.student, занятие.course))
 	if состояние == "recorded":
 		raise _итог_уже_записан(session)
@@ -806,11 +805,19 @@ def record_entry_check(
 	выдано = [н["key"] for н in entry_check.выданные(нити, bool(занятие.web_chat), нитей_в_вебе())]
 	try:
 		строки = entry_check.разобрать(нити, выдано, status, strands)
-	except ValueError as поле:
+		summary = entry_check.текст(summary, "summary")
+		поправка = entry_check.текст(learner_correction, "learner_correction")
+	except ValueError as ошибка:
+		поле = str(ошибка)
+		# Нитей не хватает или лишние — агенту список выданных.
+		подробности = {"strands": выдано} if поле == "strands" else {}
 		raise Отказ(
-			ПРОВЕРКА_НЕВЕРНА, "Итог проверки не сходится с нитями урока", field=str(поле), session=session
+			ПРОВЕРКА_НЕВЕРНА,
+			"Итог проверки не сходится с выданными нитями курса",
+			field=поле,
+			session=session,
+			**подробности,
 		) from None
-	summary, поправка = entry_check.текст(summary), entry_check.текст(learner_correction)
 	if status == "done" and not summary:
 		raise Отказ(
 			ПРОВЕРКА_НЕВЕРНА, "Нужен summary — итог, как его услышал ученик", field="summary", session=session
@@ -824,9 +831,11 @@ def record_entry_check(
 			limit=предел,
 			session=session,
 		)
+	# Сообщение Frappe «must be unique» ложится в журнал до исключения; в ответ с отказом оно не идёт.
+	сообщений = len(frappe.local.message_log)
 	try:
 		run = _прохождение_занятия(занятие, ключ)
-		entry_check.записать(занятие, релиз, status, summary, поправка, строки)
+		entry_check.записать(занятие, релиз, версия, status, summary, поправка, строки)
 		шаг = _шаг_с_компетенциями(
 			прохождения.следующий_шаг(run, _квиз_обязателен(занятие.student, занятие.course, релиз, ключ)),
 			занятие.student,
@@ -839,11 +848,13 @@ def record_entry_check(
 		# Why: как у `mark_goal` — прохождение читается с блокировкой, гонку MariaDB стенда
 		# отдаёт взаимоблокировкой; транзакция испорчена.
 		frappe.db.rollback()
+		frappe.local.message_log = frappe.local.message_log[:сообщений]
 		raise Отказ(ЗАНЯТО, "Урок сейчас меняет другой запрос — повторите", session=session) from None
 	except (frappe.UniqueValidationError, frappe.DuplicateEntryError):
 		# Why: второй итог по курсу, записанный одновременным вызовом, держит только уникальный
 		# индекс (`install.обеспечить_индекс_проверок`).
 		frappe.db.rollback()
+		frappe.local.message_log = frappe.local.message_log[:сообщений]
 		raise _итог_уже_записан(session) from None
 	return {"status": status, "strands": строки, "next_step": шаг}
 

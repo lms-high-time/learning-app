@@ -161,6 +161,17 @@ class TestРазобрать(UnitTestCase):
 				self.assertEqual(str(отказ.exception), поле)
 
 
+class TestТекст(UnitTestCase):
+	def test_текст(self):
+		self.assertEqual(entry_check.текст(" Итог ", "summary"), "Итог")
+		self.assertEqual(entry_check.текст(None, "summary"), "")
+		for значение in (5, ["Итог"], {"text": "Итог"}):
+			with self.subTest(значение=значение):
+				with self.assertRaises(ValueError) as отказ:
+					entry_check.текст(значение, "summary")
+				self.assertEqual(str(отказ.exception), "summary")
+
+
 class TestДлинное(UnitTestCase):
 	def test_длинное(self):
 		предел = entry_check.ПРЕДЕЛ_ТЕКСТА
