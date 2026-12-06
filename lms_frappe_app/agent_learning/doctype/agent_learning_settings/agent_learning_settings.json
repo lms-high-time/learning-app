@@ -29,6 +29,7 @@
   "student_files_quota_mb",
   "sb_web",
   "web_demo_lessons",
+  "entry_check_web_strands",
   "sb_service",
   "agent_service_url",
   "sb_legal",
@@ -176,6 +177,13 @@
    "label": "\u041f\u0440\u043e\u0431\u043d\u044b\u0445 \u0443\u0440\u043e\u043a\u043e\u0432 \u0432 \u0432\u0435\u0431-\u0447\u0430\u0442\u0435"
   },
   {
+   "default": "3",
+   "description": "\u0421\u043a\u043e\u043b\u044c\u043a\u043e \u043f\u0435\u0440\u0432\u044b\u0445 \u043d\u0438\u0442\u0435\u0439 \u0432\u0445\u043e\u0434\u043d\u043e\u0439 \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0438 \u043a\u0443\u0440\u0441\u0430, \u0432 \u043f\u043e\u0440\u044f\u0434\u043a\u0435 \u0430\u0432\u0442\u043e\u0440\u0430, \u043f\u0440\u043e\u0432\u0435\u0440\u044f\u0435\u0442\u0441\u044f, \u043a\u043e\u0433\u0434\u0430 \u0443\u0440\u043e\u043a \u0432\u0435\u0434\u0451\u0442 \u0432\u0435\u0431-\u0447\u0430\u0442; \u043d\u0435 \u043c\u0435\u043d\u044c\u0448\u0435 1",
+   "fieldname": "entry_check_web_strands",
+   "fieldtype": "Int",
+   "label": "\u041d\u0438\u0442\u0435\u0439 \u0432\u0445\u043e\u0434\u043d\u043e\u0439 \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0438 \u0432 \u0432\u0435\u0431-\u0447\u0430\u0442\u0435"
+  },
+  {
    "fieldname": "sb_service",
    "fieldtype": "Section Break",
    "label": "\u0421\u0435\u0440\u0432\u0438\u0441 \u0430\u0433\u0435\u043d\u0442\u0430"
@@ -204,7 +212,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-10-22 18:00:00.000000",
+ "modified": "2026-12-06 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Agent Learning",
  "name": "Agent Learning Settings",

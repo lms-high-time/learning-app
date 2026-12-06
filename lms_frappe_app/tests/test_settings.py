@@ -13,7 +13,9 @@ from frappe.utils import get_url
 
 from lms_frappe_app.agent_learning.doctype.agent_learning_settings.agent_learning_settings import (
 	НАСТРОЙКИ,
+	ПРЕДЕЛ_НИТЕЙ_ВЕБ,
 	ПРОБНЫХ_УРОКОВ,
+	нитей_в_вебе,
 	пробных_уроков,
 )
 from lms_frappe_app.api.student import (
@@ -33,6 +35,7 @@ from lms_frappe_app.agent_learning.doctype.agent_learning_settings.agent_learnin
 	("carry_over_depth", глубина_переноса, ГЛУБИНА_ПЕРЕНОСА),
 	("student_notes_limit", лимит_заметок, ЛИМИТ_ЗАМЕТОК),
 	("web_demo_lessons", пробных_уроков, ПРОБНЫХ_УРОКОВ),
+	("entry_check_web_strands", нитей_в_вебе, ПРЕДЕЛ_НИТЕЙ_ВЕБ),
 )
 
 
@@ -68,6 +71,17 @@ class IntegrationTestSettings(IntegrationTestCase):
 						self.assertEqual(читалка(), ожидание)
 			finally:
 				политика_по_умолчанию()
+
+	def test_нитей_в_вебе_не_меньше_одной(self):
+		"""0 уступает запасному, как любая пустая настройка; отрицательное — 1."""
+		try:
+			for значение, ожидание in ((0, ПРЕДЕЛ_НИТЕЙ_ВЕБ), (-2, 1)):
+				with self.subTest(значение=значение):
+					self.задать("entry_check_web_strands", значение)
+
+					self.assertEqual(нитей_в_вебе(), ожидание)
+		finally:
+			политика_по_умолчанию()
 
 	# --- значения по умолчанию при установке и миграции ---
 
