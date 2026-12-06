@@ -632,9 +632,8 @@ before_request = [
 ]
 # Отказы 401, 403, 429 и неудачный вход — в журнал событий безопасности
 # (learning-services#680), первым из хуков приложения: сбой следующего не
-# должен его съесть. Хуки Frappe (`frappe.monitor`) идут раньше. Выход
-# очищает данные сайта в браузере, приватные файлы не кэшируются
-# (learning-services#688).
+# должен его съесть. Хуки Frappe (`frappe.monitor`) идут раньше. Приватные
+# файлы не кэшируются (learning-services#688).
 after_request = [
 	"lms_frappe_app.security_log.записать_отказ",
 	"lms_frappe_app.session_guard.не_ставить_cookie",
@@ -644,11 +643,9 @@ after_request = [
 # Session Events
 # --------------
 # Выход из Cenda отзывает токены веб-чата: у чата свой вход, и без этого он
-# переживал «Выйти» (learning-services#656). Второй хук запоминает, кто
-# вышел, — для очистки данных сайта в браузере (learning-services#688).
+# переживал «Выйти» (learning-services#656).
 on_logout = [
 	"lms_frappe_app.agent_learning.oauth_client.отозвать_чат_при_выходе",
-	"lms_frappe_app.browser_data.запомнить_выход",
 ]
 # Абсолютный срок сессии от входа (learning-services#666).
 on_session_creation = "lms_frappe_app.session_guard.ограничить_срок_сессии"
