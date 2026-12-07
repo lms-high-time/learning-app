@@ -2,8 +2,7 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 {%- for link in links %}
 	<url>
-		<loc>{{ link.loc | e }}</loc>
-		<lastmod>{{ link.lastmod | e }}</lastmod>
+		<loc>{{ link | e }}</loc>
 	</url>
 {%- endfor %}
 </urlset>

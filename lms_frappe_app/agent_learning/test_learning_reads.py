@@ -248,7 +248,8 @@ class IntegrationTestЧтенияLearning(IntegrationTestCase):
 
 	def test_текст_для_ботов_и_карта_курсов_по_витрине(self):
 		"""Каталог и карточка для ботов без JavaScript и карта курсов — ровно
-		курсы каталога гостя: опубликованные и анонсы (learning-services#903)."""
+		курсы каталога гостя: опубликованные и анонсы; гостевой доступ закрыт —
+		ничего (learning-services#903)."""
 		from lms.lms.utils import get_lms_route
 		from lms.www import _lms
 
@@ -256,13 +257,16 @@ class IntegrationTestЧтенияLearning(IntegrationTestCase):
 		from lms_frappe_app.www import courses_sitemap
 
 		self.addCleanup(frappe.set_user, "Administrator")
+		гостевой = frappe.db.get_single_value("LMS Settings", "allow_guest_access")
+		self.addCleanup(frappe.db.set_single_value, "LMS Settings", "allow_guest_access", гостевой)
+		frappe.db.set_single_value("LMS Settings", "allow_guest_access", 1)
 		урок = создать_урок(f"Боты {frappe.generate_hash(length=6)}")
 		курс = frappe.db.get_value("Course Lesson", урок, "course")
 		адрес = get_lms_route(f"courses/{курс}")
 		frappe.db.set_value(
 			"LMS Course",
 			курс,
-			{"course_promise": "Обещание <b>курса</b>", "announce_objectives": "Первая\nВторая"},
+			{"course_promise": "Обещание для агента", "announce_objectives": "Первая\nВторая"},
 		)
 		прежний = frappe.local.form_dict
 		self.addCleanup(setattr, frappe.local, "form_dict", прежний)
@@ -280,6 +284,13 @@ class IntegrationTestЧтенияLearning(IntegrationTestCase):
 			frappe.set_user("Administrator")
 			return context
 
+		def карта() -> list[str]:
+			frappe.set_user("Guest")
+			try:
+				return courses_sitemap.ссылки_курсов()
+			finally:
+				frappe.set_user("Administrator")
+
 		витрина = {
 			"неопубликованный": ({"published": 0, "upcoming": 0}, False),
 			"анонс": ({"published": 1, "upcoming": 1}, True),
@@ -290,21 +301,35 @@ class IntegrationTestЧтенияLearning(IntegrationTestCase):
 			with self.subTest(что):
 				каталог = {п["href"]: п for п in страница("courses").seo["sections"][0]["items"]}
 				self.assertEqual(адрес in каталог, виден)
-				frappe.set_user("Guest")
-				карта = [с["loc"] for с in courses_sitemap.ссылки_курсов()]
-				frappe.set_user("Administrator")
-				self.assertEqual(any(loc.endswith(адрес) for loc in карта), виден)
+				ссылки = карта()
+				self.assertTrue(ссылки[0].endswith(get_lms_route("courses")))
+				self.assertEqual(any(ссылка.endswith(адрес) for ссылка in ссылки), виден)
 				карточка = страница(f"courses/{курс}")
 				if not виден:
 					self.assertIsNone(карточка.get("seo"))
 					continue
 				разделы = {р["heading"]: р for р in карточка.seo["sections"]}
-				self.assertEqual(разделы[_("What you will get")]["text"], "Обещание <b>курса</b>")
 				self.assertEqual(
 					[ц["text"] for ц in разделы[_("Course goals")]["items"]], ["Первая", "Вторая"]
 				)
-				self.assertEqual(_("Coming soon") in разделы, поля["upcoming"] == 1)
-				self.assertEqual(каталог[адрес]["note"].startswith(_("Coming soon.")), поля["upcoming"] == 1)
+				# Обещание читает агент на занятии; гостю его не показывают.
+				self.assertNotIn("Обещание для агента", frappe.as_json(карточка.seo))
+				self.assertEqual(_("Upcoming course") in разделы, поля["upcoming"] == 1)
+				self.assertEqual(
+					каталог[адрес]["note"].startswith(_("Upcoming course")), поля["upcoming"] == 1
+				)
 				# Карточка анонса открыта, а его состав — нет.
 				self.assertEqual(карточка.meta.get("title"), frappe.db.get_value("LMS Course", курс, "title"))
 				self.assertIsNone(страница(f"courses/{курс}/learn/1-1").get("seo"))
+
+		frappe.db.set_single_value("LMS Settings", "allow_guest_access", 0)
+		self.assertIsNone(страница("courses").get("seo"))
+		self.assertIsNone(страница(f"courses/{курс}").get("seo"))
+		self.assertEqual(карта(), [])
+
+	def test_карта_курсов_экранирует_адреса(self):
+		"""Шаблон карты выводит адреса через `e`: Jinja во Frappe не экранирует сам."""
+		xml = frappe.render_template(
+			"lms_frappe_app/www/courses-sitemap.xml", {"links": ["https://x/<loc>&"]}
+		)
+		self.assertIn("<loc>https://x/&lt;loc&gt;&amp;</loc>", xml)

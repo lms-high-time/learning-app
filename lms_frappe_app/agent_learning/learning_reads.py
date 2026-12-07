@@ -174,8 +174,9 @@ def страница_learning(context) -> None:
 def _страница_закрыта(части: list[str]) -> bool:
 	"""`courses/<курс>/…`, `batches/<группа>`, `batches/details/<группа>` — не открыты пользователю.
 
-	Карточка анонса открыта: её название, описание и цели и так в каталоге, а
-	состав анонса — `courses/<курс>/…` дальше карточки — закрыт.
+	Карточка анонса открыта: название и короткое описание анонса гость видит
+	в каталоге, а цели — в карте курса (`public.course_map`); состав анонса —
+	`courses/<курс>/…` дальше карточки — закрыт.
 	"""
 	if len(части) < 2 or части[1] in ("", "new"):
 		return False
@@ -200,11 +201,13 @@ def текст_для_ботов(части: list[str]) -> dict | None:
 	описание из мета-тегов. Этого мало, чтобы бот нашёл курсы и понял, чему они
 	учат. Блок дополняется разделами `{heading, text, items}`; пункт —
 	`{text, href, note}`. Каталог — ссылки на курсы каталога гостя
-	(опубликованные; анонс — с пометкой), карточка — короткое описание,
-	обещание и цели. Зовётся только для открытой страницы; остальным — `None`.
-	Подписи — строки интерфейса `_()`: бот получает их по-русски, сайт отдаёт
-	Frappe русский язык.
+	(`курсы_каталога`; анонс — с пометкой), карточка — короткое описание и
+	цели. Зовётся только для открытой страницы; закрыт гостевой доступ к
+	Learning — `None`, как пуст и сам каталог. Подписи — строки интерфейса
+	`_()`: бот получает их по-русски, сайт отдаёт Frappe русский язык.
 	"""
+	if not learning.guest_access_allowed():
+		return None
 	if части == ["courses"]:
 		return _каталог_для_ботов()
 	if len(части) == 2 and части[0] == "courses" and frappe.db.exists("LMS Course", части[1]):
@@ -212,38 +215,51 @@ def текст_для_ботов(части: list[str]) -> dict | None:
 	return None
 
 
+def курсы_каталога() -> list[frappe._dict]:
+	"""Курсы каталога гостя — опубликованные, анонсы в их числе, — в порядке
+	вкладки каталога; название и короткое описание на языке запроса.
+
+	Общий источник блока для ботов и карты курсов (`www/courses_sitemap.py`):
+	оба перечисляют одни и те же курсы. Читает базу сам, а не гостевой метод
+	Learning `get_courses`. `Why:` у того ограничение частоты по адресу, и
+	страница, позвавшая его при отрисовке, после пятисот открытий за час с
+	одного адреса отвечала бы 429 целиком — ревью learning-services#903.
+	"""
+	if not learning.guest_access_allowed():
+		return []
+	язык = переводы_курса.язык_запроса()
+	курсы = frappe.get_all(
+		"LMS Course",
+		filters={"published": 1},
+		fields=["name", "title", "short_introduction", "upcoming", переводы_курса.ПОЛЕ],
+		order_by="featured desc, upcoming asc, enrollments desc, creation asc",
+	)
+	for курс in курсы:
+		перевод = переводы_курса.перевод(курс.pop(переводы_курса.ПОЛЕ), язык)
+		курс.title = перевод.get("title") or курс.title
+		курс.short_introduction = перевод.get("short_introduction") or курс.short_introduction
+	return курсы
+
+
 def _каталог_для_ботов() -> dict:
-	"""Курсы каталога гостя тем же методом Learning, что и сам каталог."""
-	курсы = learning.get_courses({"published": 1}, 0, learning.MAX_PAGE_LENGTH)
-	return {
-		"sections": [
+	пункты = []
+	for курс in курсы_каталога():
+		пометка = [_("Upcoming course") + "."] if курс.upcoming else []
+		пункты.append(
 			{
-				"heading": _("Courses"),
-				"items": [
-					{
-						"text": курс.title,
-						"href": learning.get_lms_route(f"courses/{курс.name}"),
-						"note": " ".join(
-							часть
-							for часть in (_("Coming soon.") if курс.upcoming else "", курс.short_introduction)
-							if часть
-						),
-					}
-					for курс in курсы
-				],
+				"text": курс.title,
+				"href": learning.get_lms_route(f"courses/{курс.name}"),
+				"note": " ".join([*пометка, курс.short_introduction or ""]).strip(),
 			}
-		]
-	}
+		)
+	return {"sections": [{"heading": _("Courses"), "items": пункты}]}
 
 
 def _карточка_для_ботов(course: str) -> dict:
-	"""Короткое описание, обещание и цели курса; у анонса — пометка, что
-	записаться пока нельзя. Описание целиком уже в мета-тегах страницы."""
+	"""Короткое описание и цели курса; у анонса — пометка, что записаться
+	пока нельзя. Описание целиком уже в мета-тегах страницы."""
 	курс = frappe.db.get_value(
-		"LMS Course",
-		course,
-		["short_introduction", "course_promise", "upcoming", переводы_курса.ПОЛЕ],
-		as_dict=True,
+		"LMS Course", course, ["short_introduction", "upcoming", переводы_курса.ПОЛЕ], as_dict=True
 	)
 	язык = переводы_курса.язык_запроса()
 	перевод = переводы_курса.перевод(курс.get(переводы_курса.ПОЛЕ), язык)
@@ -251,14 +267,12 @@ def _карточка_для_ботов(course: str) -> dict:
 	if курс.upcoming:
 		разделы.append(
 			{
-				"heading": _("Coming soon"),
+				"heading": _("Upcoming course"),
 				"text": _("The course is in preparation; enrollment is not open yet."),
 			}
 		)
 	if введение := перевод.get("short_introduction") or курс.short_introduction:
-		разделы.append({"heading": _("About the course"), "text": введение})
-	if курс.course_promise:
-		разделы.append({"heading": _("What you will get"), "text": курс.course_promise})
+		разделы.append({"heading": _("About this course"), "text": введение})
 	if цели := announcements.цели_курса(course, язык):
 		разделы.append({"heading": _("Course goals"), "items": [{"text": цель} for цель in цели]})
 	return {"sections": разделы}
