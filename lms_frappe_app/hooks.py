@@ -215,6 +215,8 @@ fixtures = [
 					"LMS Course-course_attribution",
 					"LMS Course-announce_objectives",
 					"LMS Course-course_translations",
+					"LMS Program-program_translations",
+					"LMS Category-category_translations",
 					"Course Chapter-chapter_description",
 					"Course Chapter-chapter_key",
 					"Course Lesson-lesson_key",
@@ -754,4 +756,3 @@ auth_hooks = [
 # ------------
 # List of apps whose translatable strings should be excluded from this app's translations.
 # ignore_translatable_strings_from = []
-

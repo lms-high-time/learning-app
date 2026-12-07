@@ -66,20 +66,27 @@ class IntegrationTestPrograms(IntegrationTestCase):
 			self.assertEqual(ответ["error"]["previous"]["id"], self.первый)
 			self.assertEqual(ответ["error"]["program"], self.программа.name)
 
-		with self.subTest("текст отказа — на языке запроса, курс — из перевода карточки"):
-			# learning-services#766: отказ видит человек на странице курса.
+		with self.subTest("текст отказа — на языке запроса, курс и программа — из переводов"):
+			# learning-services#766, #881: отказ видит человек на странице курса.
 			frappe.db.set_value(
 				"LMS Course", self.первый, "course_translations", json.dumps({"en": {"title": "First steps"}})
+			)
+			frappe.db.set_value(
+				"LMS Program",
+				self.программа.name,
+				"program_translations",
+				json.dumps({"en": {"title": "Chain"}}),
 			)
 			русское = frappe.db.get_value("LMS Course", self.первый, "title")
 			self.addCleanup(setattr, frappe.local, "lang", frappe.local.lang)
 			for язык, начало in (
-				("en", "Complete the course “First steps” first: the program “"),
-				("ru", f"Сначала пройдите курс «{русское}»: программа «"),
+				("en", "Complete the course “First steps” first: the program “Chain” must"),
+				("ru", f"Сначала пройдите курс «{русское}»: программа «{self.программа.title}»"),
 			):
 				frappe.local.lang = язык
 				ответ = self.от_имени(self.ученик, student.enroll, course=self.второй)
 				self.assertTrue(ответ["error"]["message"].startswith(начало), ответ["error"]["message"])
+				self.assertEqual(ответ["error"]["program"], self.программа.name)
 
 		with self.subTest("предыдущий открыт для записи"):
 			self.assertTrue(self.от_имени(self.ученик, student.enroll, course=self.первый)["ok"])
@@ -166,6 +173,44 @@ class IntegrationTestPrograms(IntegrationTestCase):
 			мой["programs"][0]["next"]["title"], frappe.db.get_value("LMS Course", self.второй, "title")
 		)
 		self.assertEqual(структура["programs"], мой["programs"])
+
+	def test_программа_и_соседи_на_языке_запроса(self):
+		"""Название программы — из её перевода, соседние курсы — из перевода карточки
+		(learning-services#881); на русском — основные поля, имена не меняются."""
+		frappe.db.set_value(
+			"LMS Program",
+			self.программа.name,
+			"program_translations",
+			json.dumps({"en": {"title": "Cross-team chain", "description": "Two courses"}}),
+		)
+		frappe.db.set_value(
+			"LMS Course", self.первый, "course_translations", json.dumps({"en": {"title": "First steps"}})
+		)
+		frappe.db.set_value(
+			"LMS Course", self.второй, "course_translations", json.dumps({"en": {"title": "Second steps"}})
+		)
+		русские = {
+			"программа": self.программа.title,
+			"первый": frappe.db.get_value("LMS Course", self.первый, "title"),
+			"второй": frappe.db.get_value("LMS Course", self.второй, "title"),
+		}
+		self.addCleanup(setattr, frappe.local, "lang", frappe.local.lang)
+		for язык, программа, первый, второй in (
+			("en", "Cross-team chain", "First steps", "Second steps"),
+			("ru", русские["программа"], русские["первый"], русские["второй"]),
+		):
+			with self.subTest(язык):
+				frappe.local.lang = язык
+				[у_второго] = self.от_имени(self.ученик, public.course_programs, course=self.второй)["data"][
+					"programs"
+				]
+				[у_первого] = программы_курсов([self.первый], self.ученик)[self.первый]
+
+				self.assertEqual(у_второго["program"], self.программа.name)
+				self.assertEqual(у_второго["title"], программа)
+				self.assertEqual(у_второго["previous"], {"id": self.первый, "title": первый})
+				self.assertEqual(у_второго["locked_by"], {"id": self.первый, "title": первый})
+				self.assertEqual(у_первого["next"], {"id": self.второй, "title": второй})
 
 	def test_выборок_не_больше_от_числа_курсов(self):
 		# Каталог и список курсов строятся одним вызовом: запрос на курс

@@ -319,6 +319,39 @@ class IntegrationTestContractExamples(IntegrationTestCase):
 		self._посмотреть_отчёты()
 		self._проверить_домашку(сдача, уроки[0])
 
+	def test_переводы_программы_и_категории_совпадают_с_примерами(self):
+		"""learning-services#881: ответ, повтор и отказ формы."""
+		frappe.set_user("Administrator")
+		программа = (
+			frappe.get_doc({"doctype": "LMS Program", "title": f"Контракт {self.суффикс}"})
+			.insert(ignore_permissions=True)
+			.name
+		)
+		категория = (
+			frappe.get_doc({"doctype": "LMS Category", "category": f"Контракт {self.суффикс}"})
+			.insert(ignore_permissions=True)
+			.name
+		)
+		frappe.set_user(self.куратор)
+		self.сверить(
+			"authoring.set_program_translations",
+			authoring.set_program_translations(
+				program=программа, translations={"en": {"title": "Contract", "description": "D"}}
+			),
+		)
+		self.сверить_отказ(
+			"authoring.set_program_translations",
+			authoring.set_program_translations(program=программа, translations={"ru": {"title": "Т"}}),
+			"invalid_translations",
+		)
+		for _ in range(2):
+			self.сверить(
+				"authoring.set_category_translations",
+				authoring.set_category_translations(
+					category=категория, translations={"en": {"title": "Contract"}}
+				),
+			)
+
 	def test_отказ_очереди_в_конце_курса_совпадает_с_примером(self):
 		"""`course_queue_open` с подсказкой курса (learning-services#827): курс на каталоге, цель по
 		одной компетенции в каждом уроке, её проверку ученик пропускает."""

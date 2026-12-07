@@ -22,6 +22,7 @@ import frappe
 from frappe import _
 
 from lms_frappe_app.agent_learning import course_translations as переводы_курса
+from lms_frappe_app.agent_learning import program_translations as переводы_программ
 from lms_frappe_app.agent_learning.errors import Отказ
 
 #: Код отказа: курс программы заперт, пока не пройден предыдущий.
@@ -37,6 +38,10 @@ def программы_курсов(курсы: list[str], ученик: str | N
 	По каждой: место курса, число курсов, обязателен ли порядок, участник ли
 	ученик, предыдущий и следующий курс и — если курс для него заперт — какой
 	курс пройти раньше. Курса без программ в ответе нет.
+
+	Названия программы и соседних курсов — на языке запроса (`язык_запроса`):
+	перевод программы (`program_translations`) и карточки курса, если он есть,
+	иначе русские (learning-services#881). Имена — ключи, не переводятся.
 
 	Выборок постоянное число, сколько бы курсов ни пришло: каталог и список
 	курсов агенту строятся одним вызовом, и запрос на курс сделал бы их N+1.
@@ -69,7 +74,7 @@ def программы_курсов(курсы: list[str], ученик: str | N
 		for запись in frappe.get_all(
 			"LMS Program",
 			filters={"name": ("in", программы)},
-			fields=["name", "title", "published", "enforce_course_order"],
+			fields=["name", "title", "published", "enforce_course_order", переводы_программ.ПОЛЕ_ПРОГРАММЫ],
 			order_by="title asc",
 		)
 		if запись.published or запись.name in участник_в
@@ -100,13 +105,20 @@ def программы_курсов(курсы: list[str], ученик: str | N
 		for сдвиг in (место - 1, место + 1)
 		if 0 <= сдвиг < len(курсы_программы)
 	}
-	названия = dict(
-		frappe.get_all(
-			"LMS Course", filters={"name": ("in", list(соседи))}, fields=["name", "title"], as_list=True
+	язык = переводы_курса.язык_запроса()
+	названия = {
+		курс: переводы_курса.перевод(переводы, язык).get("title") or название
+		for курс, название, переводы in (
+			frappe.get_all(
+				"LMS Course",
+				filters={"name": ("in", list(соседи))},
+				fields=["name", "title", переводы_курса.ПОЛЕ],
+				as_list=True,
+			)
+			if соседи
+			else []
 		)
-		if соседи
-		else []
-	)
+	}
 	проверить = {
 		курсы_программы[место - 1]
 		for запись, курсы_программы, место in места
@@ -128,6 +140,10 @@ def программы_курсов(курсы: list[str], ученик: str | N
 		else set()
 	)
 
+	def название_программы(запись) -> str:
+		перевод = переводы_программ.перевод(запись.get(переводы_программ.ПОЛЕ_ПРОГРАММЫ), язык)
+		return перевод.get("title") or запись.title or запись.name
+
 	def курс_наружу(курс: str) -> dict:
 		return {"id": курс, "title": названия.get(курс)}
 
@@ -140,7 +156,7 @@ def программы_курсов(курсы: list[str], ученик: str | N
 		итог.setdefault(курсы_программы[место], []).append(
 			{
 				"program": запись.name,
-				"title": запись.title or запись.name,
+				"title": название_программы(запись),
 				"number": место + 1,
 				"total": len(курсы_программы),
 				"enforce_order": bool(запись.enforce_course_order),
@@ -190,9 +206,8 @@ def требовать_порядок(ученик: str, курс: str) -> None:
 		raise Отказ(
 			ПОРЯДОК_ПРОГРАММЫ,
 			_("Complete the course “{0}” first: the program “{1}” must be taken in order").format(
-				# Название курса — на языке запроса, если у курса есть перевод; у
-				# программы переводов нет. Данные отказа (`previous`) — как есть.
-				переводы_курса.название(заперт["previous"]["id"], переводы_курса.язык_запроса()),
+				# Названия курса и программы уже на языке запроса (`программы_курсов`).
+				заперт["previous"]["title"] or заперт["previous"]["id"],
 				заперт["program_title"],
 			),
 			course=курс,

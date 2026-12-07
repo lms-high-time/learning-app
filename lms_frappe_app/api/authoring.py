@@ -28,6 +28,7 @@ from lms_frappe_app.agent_learning import (
 	testers,
 )
 from lms_frappe_app.agent_learning import course_translations as переводы_курса
+from lms_frappe_app.agent_learning import program_translations as переводы_программ
 from lms_frappe_app.agent_learning.catalog import read as чтение_каталога
 from lms_frappe_app.agent_learning.catalog import service as каталог
 from lms_frappe_app.agent_learning.competencies import audit as аудит_карты
@@ -77,6 +78,8 @@ from lms_frappe_app.api import контракт, текущий_пользова
 КУРС_БЕЗ_РЕЛИЗА = КУРС_НЕ_В_РЕЛИЗЕ
 ИНСТРУКТОРОВ_НЕТ = releases.ИНСТРУКТОРОВ_НЕТ
 ИНСТРУКТОР_НЕ_НАЙДЕН = "instructor_not_found"
+ПРОГРАММА_НЕ_НАЙДЕНА = "program_not_found"
+КАТЕГОРИЯ_НЕ_НАЙДЕНА = "category_not_found"
 ИНСТРУКТОР_НЕ_АВТОР = "instructor_not_author"
 КОММИТ_НЕВЕРЕН = "invalid_commit"
 #: `lang` вне языков сайта (`ЯЗЫКИ_САЙТА`).
@@ -734,6 +737,49 @@ def competency_catalog() -> dict:
 	опубликованным."""
 	_публикатор()
 	return чтение_каталога.последний()
+
+
+# --- переводы программ и категорий ---
+
+
+@frappe.whitelist(methods=["POST"])
+@контракт
+def set_program_translations(program: str, translations) -> dict:
+	"""Заменяет переводы программы Learning целиком (learning-services#881).
+
+	`translations` — `{язык: {"title", "description"}}` (объект или строка JSON),
+	любого ключа может не быть; русский — основные поля программы, его здесь нет.
+	Программу, её курсы и порядок правят в Learning, переводы — репозиторий
+	дизайна курсов: он источник правды, и тот же вызов ещё раз ничего не меняет
+	(`changed: false`). Пустой объект снимает все переводы. Имя программы не
+	меняется."""
+	_публикатор()
+	_должен_существовать("LMS Program", program, ПРОГРАММА_НЕ_НАЙДЕНА)
+	записанное, изменено = переводы_программ.записать(
+		"LMS Program",
+		program,
+		переводы_программ.ПОЛЕ_ПРОГРАММЫ,
+		переводы_программ.проверенные(translations, переводы_программ.ТЕКСТЫ_ПРОГРАММЫ),
+	)
+	return {"program": program, "translations": записанное, "changed": изменено}
+
+
+@frappe.whitelist(methods=["POST"])
+@контракт
+def set_category_translations(category: str, translations) -> dict:
+	"""Заменяет переводы категории Learning целиком — как `set_program_translations`.
+
+	`translations` — `{язык: {"title"}}`; русское название — имя категории, оно
+	не меняется."""
+	_публикатор()
+	_должен_существовать("LMS Category", category, КАТЕГОРИЯ_НЕ_НАЙДЕНА)
+	записанное, изменено = переводы_программ.записать(
+		"LMS Category",
+		category,
+		переводы_программ.ПОЛЕ_КАТЕГОРИИ,
+		переводы_программ.проверенные(translations, переводы_программ.ТЕКСТЫ_КАТЕГОРИИ),
+	)
+	return {"category": category, "translations": записанное, "changed": изменено}
 
 
 # --- обзор и публикация ---
