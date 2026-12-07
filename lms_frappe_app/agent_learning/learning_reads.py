@@ -30,15 +30,19 @@
 - Страница SPA Learning (`/lms/...`): мета-теги курса и группы, которые
   пользователю не открыты, заменяются мета-тегами сайта, а версия Frappe в
   загрузке страницы — только пользователю Desk (`страница_learning`, хук
-  `update_website_context`).
+  `update_website_context`). Карточка анонса открыта, его состав — нет.
+  Открытой странице каталога и курса — текст для ботов без JavaScript
+  (`текст_для_ботов`, learning-services#903).
 """
 
 import frappe
+from frappe import _
 from frappe.utils import cint
 from lms.lms import api as learning_api
 from lms.lms import utils as learning
 
-from lms_frappe_app.agent_learning import permissions
+from lms_frappe_app.agent_learning import announcements, permissions
+from lms_frappe_app.agent_learning import course_translations as переводы_курса
 
 
 @frappe.whitelist(allow_guest=True)
@@ -155,20 +159,30 @@ def страница_learning(context) -> None:
 	путь = frappe.form_dict.get("app_path") or ""
 	if frappe.get_cached_value("User", frappe.session.user, "user_type") != "System User":
 		context.boot.pop("frappe_version", None)
-	if _страница_закрыта(путь.split("/")):
+	части = путь.split("/")
+	if _страница_закрыта(части):
 		context.meta = frappe._dict(
 			title=context.get("title"),
 			image=frappe.db.get_single_value("LMS Settings", "meta_image") or context.get("favicon"),
 			description=frappe.db.get_single_value("LMS Settings", "meta_description") or "",
 			keywords=frappe.db.get_single_value("LMS Settings", "meta_keywords") or "",
 		)
+	else:
+		context.seo = текст_для_ботов(части)
 
 
 def _страница_закрыта(части: list[str]) -> bool:
-	"""`courses/<курс>/…`, `batches/<группа>`, `batches/details/<группа>` — не открыты пользователю."""
+	"""`courses/<курс>/…`, `batches/<группа>`, `batches/details/<группа>` — не открыты пользователю.
+
+	Карточка анонса открыта: название и короткое описание анонса гость видит
+	в каталоге, а цели — в карте курса (`public.course_map`); состав анонса —
+	`courses/<курс>/…` дальше карточки — закрыт.
+	"""
 	if len(части) < 2 or части[1] in ("", "new"):
 		return False
 	if части[0] == "courses":
+		if len(части) == 2 and announcements.анонсирован(части[1]):
+			return False
 		return not _курс_есть_и_открыт(части[1])
 	if части[0] == "batches":
 		return not _группа_открыта(части[2] if части[1] == "details" and len(части) > 2 else части[1])
@@ -177,6 +191,91 @@ def _страница_закрыта(части: list[str]) -> bool:
 
 def _курс_есть_и_открыт(course: str) -> bool:
 	return not frappe.db.exists("LMS Course", course) or permissions.курс_открыт(course)
+
+
+def текст_для_ботов(части: list[str]) -> dict | None:
+	"""Текст страницы SPA для тех, кто не исполняет JavaScript (learning-services#903).
+
+	SPA рисует страницу скриптом, и поисковый или ИИ-бот без JavaScript видит в
+	ней только серверный блок `#seo-content` шаблона Learning: название и
+	описание из мета-тегов. Этого мало, чтобы бот нашёл курсы и понял, чему они
+	учат. Блок дополняется разделами `{heading, text, items}`; пункт —
+	`{text, href, note}`. Каталог — ссылки на курсы каталога гостя
+	(`курсы_каталога`; анонс — с пометкой), карточка — короткое описание и
+	цели. Зовётся только для открытой страницы; закрыт гостевой доступ к
+	Learning — `None`, как пуст и сам каталог. Подписи — строки интерфейса
+	`_()`: бот получает их по-русски, сайт отдаёт Frappe русский язык.
+	"""
+	if not learning.guest_access_allowed():
+		return None
+	if части == ["courses"]:
+		return _каталог_для_ботов()
+	if len(части) == 2 and части[0] == "courses" and frappe.db.exists("LMS Course", части[1]):
+		return _карточка_для_ботов(части[1])
+	return None
+
+
+def курсы_каталога() -> list[frappe._dict]:
+	"""Курсы каталога гостя — опубликованные, анонсы в их числе, — в порядке
+	вкладки каталога; название и короткое описание на языке запроса.
+
+	Общий источник блока для ботов и карты курсов (`www/courses_sitemap.py`):
+	оба перечисляют одни и те же курсы. Читает базу сам, а не гостевой метод
+	Learning `get_courses`. `Why:` у того ограничение частоты по адресу, и
+	страница, позвавшая его при отрисовке, после пятисот открытий за час с
+	одного адреса отвечала бы 429 целиком — ревью learning-services#903.
+	"""
+	if not learning.guest_access_allowed():
+		return []
+	язык = переводы_курса.язык_запроса()
+	курсы = frappe.get_all(
+		"LMS Course",
+		filters={"published": 1},
+		fields=["name", "title", "short_introduction", "upcoming", переводы_курса.ПОЛЕ],
+		order_by="featured desc, upcoming asc, enrollments desc, creation asc",
+	)
+	for курс in курсы:
+		перевод = переводы_курса.перевод(курс.pop(переводы_курса.ПОЛЕ), язык)
+		курс.title = перевод.get("title") or курс.title
+		курс.short_introduction = перевод.get("short_introduction") or курс.short_introduction
+	return курсы
+
+
+def _каталог_для_ботов() -> dict:
+	пункты = []
+	for курс in курсы_каталога():
+		пометка = [_("Upcoming course") + "."] if курс.upcoming else []
+		пункты.append(
+			{
+				"text": курс.title,
+				"href": learning.get_lms_route(f"courses/{курс.name}"),
+				"note": " ".join([*пометка, курс.short_introduction or ""]).strip(),
+			}
+		)
+	return {"sections": [{"heading": _("Courses"), "items": пункты}]}
+
+
+def _карточка_для_ботов(course: str) -> dict:
+	"""Короткое описание и цели курса; у анонса — пометка, что записаться
+	пока нельзя. Описание целиком уже в мета-тегах страницы."""
+	курс = frappe.db.get_value(
+		"LMS Course", course, ["short_introduction", "upcoming", переводы_курса.ПОЛЕ], as_dict=True
+	)
+	язык = переводы_курса.язык_запроса()
+	перевод = переводы_курса.перевод(курс.get(переводы_курса.ПОЛЕ), язык)
+	разделы = []
+	if курс.upcoming:
+		разделы.append(
+			{
+				"heading": _("Upcoming course"),
+				"text": _("The course is in preparation; enrollment is not open yet."),
+			}
+		)
+	if введение := перевод.get("short_introduction") or курс.short_introduction:
+		разделы.append({"heading": _("About this course"), "text": введение})
+	if цели := announcements.цели_курса(course, язык):
+		разделы.append({"heading": _("Course goals"), "items": [{"text": цель} for цель in цели]})
+	return {"sections": разделы}
 
 
 def _группа_открыта(batch: str) -> bool:

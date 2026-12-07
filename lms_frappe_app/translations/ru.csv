@@ -147,6 +147,7 @@ Course description,Описание курса
 Course details,Сведения о курсе
 Course editor,Редактор курса
 Course enrollment can only be changed through the platform's own methods,Запись на курс меняется только методами платформы
+Course goals,Цели курса
 Course not found,Курс не найден
 Course or Batch is required to issue a certificate.,"Чтобы выдать сертификат, нужно указать курс или поток."
 Course overview,Обзор курса
@@ -541,6 +542,7 @@ The answer is empty: add text or a file,Ответ пустой: нужен те
 The answer text is too long,Текст ответа слишком длинный
 "The author has opened the course “{0}” to you before publication: it isn't in the catalog yet, and you're the first to test it.","Автор открыл вам курс «{0}» до публикации: его ещё нет в каталоге, и вы проверяете его первым."
 "The connector in the agent's own settings stays after you disconnect — remove it there if you no longer need it. “Last active” is when the agent last got access: while it's working, this happens once an hour.","Коннектор в настройках самого агента после отключения остаётся — уберите его там, если он больше не нужен. «Последняя активность» — когда агент в последний раз получил доступ: пока он работает, это происходит раз в час."
+The course is in preparation; enrollment is not open yet.,"Курс готовится, записаться на него пока нельзя."
 The course is still being prepared and can't be assigned yet,"Курс ещё готовится, назначить его нельзя"
 The course “{0}” assigned by the team “{1}” is due in a few days.,"До срока курса «{0}», который назначила команда «{1}», осталось несколько дней."
 The course “{0}” assigned by the team “{1}” is due in a few days. Due date: {2}.,"До срока курса «{0}», который назначила команда «{1}», осталось несколько дней. Срок — {2}."
@@ -654,6 +656,7 @@ Unknown device,Неизвестное устройство
 Unsafe file path detected,Обнаружен небезопасный путь к файлу
 Untitled Quiz,Тест без названия
 Untitled lesson,Урок без названия
+Upcoming course,Анонс
 Update Template,Обновить шаблон
 Updated On,Обновлено
 Upload Assignment,Загрузить задание
