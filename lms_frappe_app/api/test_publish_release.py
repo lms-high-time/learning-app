@@ -435,6 +435,8 @@ class IntegrationTestReleasePublisher(IntegrationTestCase):
 			"course_releases",
 			"publish_competency_catalog",
 			"competency_catalog",
+			"set_program_translations",
+			"set_category_translations",
 		}
 		методы = {
 			имя: функция

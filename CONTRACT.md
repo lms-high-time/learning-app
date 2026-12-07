@@ -602,7 +602,11 @@ filled?}`: из них страница курса показывает, что 
     "locked_by": { "id": "course-handoffs", "title": "Где теряется работа между отделами" } } ] } }
 ```
 
-Видны опубликованные программы и те, где вызывающий участник. `previous` —
+Видны опубликованные программы и те, где вызывающий участник. `program` —
+имя программы: ключ, не переводится. `title` программы и `title` курсов в
+`previous`, `next` и `locked_by` — на языке запроса (learning-services#881):
+перевод программы (`set_program_translations`) и перевод карточки курса, если
+он есть, иначе русские. Тот же язык у текста отказа `program_order`. `previous` —
 курс перед этим в программе, у первого — `null`; `next` — курс после, у
 последнего — `null`. `locked_by` — курс, который
 пройти раньше: только участнику программы с обязательным порядком
@@ -4116,7 +4120,8 @@ Learning: ученик всегда на действующем релизе, и
 `Moderator`, `System Manager` или `Administrator`. Исключение — роль
 `Release Publisher` служебной учётки конвейера курсов: ей открыты только
 `publish_release`, `list_courses`, `course_releases`,
-`publish_competency_catalog` и `competency_catalog`. Вызов без нужной роли
+`publish_competency_catalog`, `competency_catalog`, `set_program_translations`
+и `set_category_translations`. Вызов без нужной роли
 отклоняется **403** (гостя — **401**: сначала вход), а не кодом отказа: у
 агента ученика нет сценария, в котором он что-то с этим сделает, и нарушение
 доступа должно попадать в журнал Frappe как нарушение.
@@ -5066,6 +5071,61 @@ HTML зависит от сети: внешний адрес в атрибуте
 `versions` — `{}`.
 
 **Отказов нет.**
+
+## `lms_frappe_app.api.authoring.set_program_translations`
+
+Заменяет переводы программы Learning целиком (learning-services#881). Сами
+программы — курсы и их порядок — правятся в Learning; переводы приходят только
+из репозитория дизайна курсов, он источник правды. Только `POST`.
+
+**Параметры:** `program` — имя программы (`LMS Program`, оно же русское
+название; перевод его не меняет); `translations` — объект или строка JSON
+`{язык: {"title": текст, "description": текст}}`, любого ключа может не быть.
+Язык — код из двух строчных латинских букв, не `ru`: русский — основные поля
+программы. Пробелы по краям срезаются, пустые тексты и языки без текстов
+отбрасываются, текст с началом тега хранится очищенным, как русские поля.
+Пустой объект снимает все переводы.
+
+```json
+{ "ok": true, "data": { "program": "Работа между отделами",
+  "translations": { "en": { "title": "Cross-team work",
+                            "description": "Three courses on handoffs between teams" } },
+  "changed": true } }
+```
+
+`translations` — записанное поле, как его прочтут; `changed` — изменилось ли
+оно. Тот же вызов ещё раз ничего не пишет: `changed: false`. Перевод читают
+`title` программ у `course_programs`, `list_catalog`, `list_my_courses` и
+`course_outline` (язык запроса).
+
+**Отказы:** `program_not_found` (`id`); `invalid_translations` — не объект,
+язык не из двух строчных букв или `ru`, ключ не `title`/`description`,
+значение не строка (`errors` — до 20 `{path, message}`, `path` — `язык` или
+`язык.поле`; `total`). Отказ ничего не пишет.
+
+```json
+{ "ok": false, "error": { "code": "invalid_translations",
+  "message": "Переводы не той формы: {язык: {поле: текст}}, язык — не ru",
+  "errors": [ { "path": "ru", "message": "русский — основные поля, не перевод" } ],
+  "total": 1 } }
+```
+
+## `lms_frappe_app.api.authoring.set_category_translations`
+
+Заменяет переводы категории Learning целиком — как `set_program_translations`
+(learning-services#881). Только `POST`.
+
+**Параметры:** `category` — имя категории (`LMS Category`, оно же русское
+название; перевод его не меняет); `translations` — `{язык: {"title": текст}}`
+по тем же правилам; другого ключа, кроме `title`, нет.
+
+```json
+{ "ok": true, "data": { "category": "Управление",
+  "translations": { "en": { "title": "Management" } }, "changed": false } }
+```
+
+**Отказы:** `category_not_found` (`id`); `invalid_translations` — как у
+`set_program_translations`.
 
 ## `lms_frappe_app.api.authoring.publish_course`
 
