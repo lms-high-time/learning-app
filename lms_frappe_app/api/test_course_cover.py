@@ -99,16 +99,20 @@ class IntegrationTestОбложкаКурса(IntegrationTestCase):
 		)
 
 	def test_ставит_и_повтор_ничего_не_пишет(self):
-		ответ = обложка.поставить(self.курс, "cover.jpg", jpeg("red"))
+		# Цвет — свой на прогон: такое же содержимое на сайте Frappe отдал бы
+		# прежним файлом, и имени по курсу было бы не увидеть.
+		цвет = tuple(int(self.суффикс[i : i + 2], 16) for i in (0, 2, 4))
+		данные = jpeg(цвет)
+		ответ = обложка.поставить(self.курс, "cover.jpg", данные)
 
 		self.assertTrue(ответ["changed"])
 		self.assertEqual(frappe.db.get_value("LMS Course", self.курс, "image"), ответ["image"])
-		self.assertRegex(ответ["image"], r"^/files/cover-[0-9a-f]{10}\.jpg$")
+		self.assertRegex(ответ["image"], rf"^/files/{self.курс}-[0-9a-f]{{10}}\.jpg$")
 		self.assertEqual(
 			self.файлы(), [{"file_url": ответ["image"], "is_private": 0, "attached_to_field": "image"}]
 		)
 		with self.subTest("тот же файл"):
-			повтор = обложка.поставить(self.курс, "other-name.jpg", jpeg("red"))
+			повтор = обложка.поставить(self.курс, "other-name.jpg", данные)
 			self.assertEqual(повтор, {"course": self.курс, "image": ответ["image"], "changed": False})
 			self.assertEqual(len(self.файлы()), 1)
 		with self.subTest("другой файл"):
@@ -116,6 +120,13 @@ class IntegrationTestОбложкаКурса(IntegrationTestCase):
 			self.assertTrue(замена["changed"])
 			self.assertNotEqual(замена["image"], ответ["image"])
 			self.assertEqual(frappe.db.get_value("LMS Course", self.курс, "image"), замена["image"])
+
+	def test_нет_строки_курса(self):
+		"""`frappe.db.exists` отвечает «есть» на имя, равное названию доктайпа."""
+		with self.assertRaises(Отказ) as отказ:
+			обложка.поставить("LMS Course", "cover.jpg", jpeg())
+		self.assertEqual(отказ.exception.код, КУРС_НЕ_НАЙДЕН)
+		self.assertFalse(frappe.db.exists("File", {"attached_to_name": "LMS Course"}))
 
 	def test_тот_же_файл_с_exif_при_снятии_exif(self):
 		"""С настройкой сайта Frappe снимает EXIF, и отпечаток `File` — от снятого."""
