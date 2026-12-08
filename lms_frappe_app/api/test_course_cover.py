@@ -74,6 +74,12 @@ class UnitTestПроверкаОбложки(UnitTestCase):
 			отказ.exception.подробности, {"limit": обложка.ПРЕДЕЛ_БАЙТ, "size": обложка.ПРЕДЕЛ_БАЙТ + 4}
 		)
 
+	def test_основа_имени(self):
+		длинное = "к" * 150
+		self.assertEqual(обложка.основа_имени("hiring#1"), "hiring_1")
+		self.assertEqual(len(обложка.основа_имени(длинное)), обложка.ДЛИНА_ОСНОВЫ)
+		self.assertNotEqual(обложка.основа_имени(длинное), обложка.основа_имени(длинное + "а"))
+
 	def test_сторона_больше_предела(self):
 		with self.assertRaises(Отказ) as отказ:
 			обложка.проверенная("cover.jpg", в_base64(jpeg(размер=(обложка.ПРЕДЕЛ_СТОРОНЫ + 1, 2))))
@@ -115,6 +121,10 @@ class IntegrationTestОбложкаКурса(IntegrationTestCase):
 			повтор = обложка.поставить(self.курс, "other-name.jpg", данные)
 			self.assertEqual(повтор, {"course": self.курс, "image": ответ["image"], "changed": False})
 			self.assertEqual(len(self.файлы()), 1)
+		with self.subTest("файла на диске нет — пишется заново"):
+			with patch("frappe.core.doctype.file.file.File.exists_on_disk", return_value=False):
+				заново = обложка.поставить(self.курс, "cover.jpg", данные)
+			self.assertTrue(заново["changed"])
 		with self.subTest("другой файл"):
 			замена = обложка.поставить(self.курс, "cover.jpg", jpeg("blue"))
 			self.assertTrue(замена["changed"])
