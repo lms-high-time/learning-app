@@ -27,6 +27,7 @@ from lms_frappe_app.agent_learning import (
 	structure,
 	testers,
 )
+from lms_frappe_app.agent_learning import course_cover as обложка
 from lms_frappe_app.agent_learning import course_translations as переводы_курса
 from lms_frappe_app.agent_learning import program_translations as переводы_программ
 from lms_frappe_app.agent_learning.catalog import read as чтение_каталога
@@ -66,7 +67,8 @@ from lms_frappe_app.api import контракт, текущий_пользова
 
 #: Роль служебной учётки конвейера курсов (learning-services#685): публикация
 #: релиза и каталога компетенций и то чтение, которым конвейер сверяет версию, —
-#: список курсов, история релизов и последний выпуск каталога (`_публикатор`).
+#: список курсов, история релизов и последний выпуск каталога, — а ещё переводы
+#: программ и категорий и обложка курса (`_публикатор`).
 #: Прав на DocType у роли нет, авторских ролей у учётки — тоже; инструктором
 #: курса она не становится.
 РОЛЬ_ПУБЛИКАТОРА = "Release Publisher"
@@ -780,6 +782,30 @@ def set_category_translations(category: str, translations) -> dict:
 		переводы_программ.проверенные(translations, переводы_программ.ТЕКСТЫ_КАТЕГОРИИ),
 	)
 	return {"category": category, "translations": записанное, "changed": изменено}
+
+
+# --- обложка курса ---
+
+
+@frappe.whitelist(methods=["POST"])
+@контракт
+def set_course_cover(course: str, file_name: str, content: str) -> dict:
+	"""Ставит обложку курса — JPEG в поле `image` (learning-services#918).
+
+	`content` — файл в base64, `file_name` — его имя (`.jpg`, `.jpeg`). Файл
+	ложится публичным, как его кладёт форма курса в Learning; тот же файл ещё
+	раз ничего не пишет (`changed: false`). Проверки и запись —
+	`course_cover`. Курс, который в этот момент меняет другой запрос (релиз,
+	другая обложка), — откат и отказ `busy`, как у `publish_release`: повтор
+	безопасен."""
+	_публикатор()
+	_должен_существовать("LMS Course", course, КУРС_НЕ_НАЙДЕН)
+	имя, данные = обложка.проверенная(file_name, content)
+	try:
+		return обложка.поставить(course, имя, данные)
+	except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
+		frappe.db.rollback()
+		raise Отказ(ЗАНЯТО, "Курс сейчас меняет другой запрос: обложка не поставлена — повторите") from None
 
 
 # --- обзор и публикация ---

@@ -18,7 +18,9 @@
 переписав контракт в схему.
 """
 
+import base64
 import importlib
+import io
 import json
 import pkgutil
 import re
@@ -27,6 +29,7 @@ from pathlib import Path
 
 import frappe
 from frappe.tests import IntegrationTestCase
+from PIL import Image
 
 import lms_frappe_app.api
 from lms_frappe_app.agent_learning.releases import schema as схема_релиза
@@ -38,6 +41,7 @@ from lms_frappe_app.tests.sample_data import (
 	добавить_в_организацию,
 	политика_по_умолчанию,
 	создать_куратора,
+	создать_курс,
 	создать_менеджера,
 	создать_организацию,
 	создать_ученика,
@@ -351,6 +355,29 @@ class IntegrationTestContractExamples(IntegrationTestCase):
 					category=категория, translations={"en": {"title": "Contract"}}
 				),
 			)
+
+	def test_обложка_курса_совпадает_с_примерами(self):
+		"""learning-services#918: ответ и отказ проверки файла."""
+		frappe.set_user("Administrator")
+		курс = создать_курс(f"Контракт обложки {self.суффикс}")
+		frappe.set_user(self.куратор)
+		картинка = io.BytesIO()
+		Image.new("RGB", (4, 4), "red").save(картинка, "JPEG")
+		self.сверить(
+			"authoring.set_course_cover",
+			authoring.set_course_cover(
+				course=курс, file_name="cover.jpg", content=base64.b64encode(картинка.getvalue()).decode()
+			),
+		)
+		self.сверить_отказ(
+			"authoring.set_course_cover",
+			authoring.set_course_cover(
+				course=курс,
+				file_name="cover.jpg",
+				content=base64.b64encode(b"\xff\xd8\xff" + b"\0" * (512 << 10)).decode(),
+			),
+			"cover_too_large",
+		)
 
 	def test_отказ_очереди_в_конце_курса_совпадает_с_примером(self):
 		"""`course_queue_open` с подсказкой курса (learning-services#827): курс на каталоге, цель по

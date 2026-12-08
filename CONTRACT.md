@@ -4125,8 +4125,8 @@ Learning: ученик всегда на действующем релизе, и
 `Moderator`, `System Manager` или `Administrator`. Исключение — роль
 `Release Publisher` служебной учётки конвейера курсов: ей открыты только
 `publish_release`, `list_courses`, `course_releases`,
-`publish_competency_catalog`, `competency_catalog`, `set_program_translations`
-и `set_category_translations`. Вызов без нужной роли
+`publish_competency_catalog`, `competency_catalog`, `set_program_translations`,
+`set_category_translations` и `set_course_cover`. Вызов без нужной роли
 отклоняется **403** (гостя — **401**: сначала вход), а не кодом отказа: у
 агента ученика нет сценария, в котором он что-то с этим сделает, и нарушение
 доступа должно попадать в журнал Frappe как нарушение.
@@ -5131,6 +5131,49 @@ HTML зависит от сети: внешний адрес в атрибуте
 
 **Отказы:** `category_not_found` (`id`); `invalid_translations` — как у
 `set_program_translations`.
+
+## `lms_frappe_app.api.authoring.set_course_cover`
+
+Ставит обложку курса — картинку поля `image` курса Learning
+(learning-services#918). Обложка идёт отдельно от релиза: её замена не
+выпускает новую версию курса. Только `POST`.
+
+**Параметры:** `course` — `id` курса, как у `publish_course`; `file_name` —
+имя исходного файла, с расширением `.jpg` или `.jpeg`: по нему проверяется
+расширение; `content` — содержимое файла в base64, префикс
+`data:…;base64,` допустим. Файл — JPEG: первые байты, маркер конца и
+распаковка; не больше 512 КБ (524 288 байт, в base64 около 700 КБ тела
+запроса), сторона — не больше 4096 px.
+
+```json
+{ "ok": true, "data": { "course": "nanyat-cheloveka",
+  "image": "/files/nanyat-cheloveka-1a2b3c4d5e.jpg", "changed": true } }
+```
+
+Файл ложится публичной записью `File`, привязанной к курсу и полю `image`,
+как его кладёт форма курса в Learning; `image` ответа — адрес файла, он же
+теперь в поле курса. Если в поле уже публичный файл с тем же содержимым (сравнивается
+отпечаток содержимого), ничего не пишется: `changed: false` и прежний адрес.
+Прежняя обложка при замене не удаляется. Метода чтения обложки в контракте
+нет: её показывают страницы Learning.
+
+**Отказы:** `course_not_found` (`id`); `cover_not_jpeg` — содержимое пусто,
+не base64, не JPEG или обрезано, имя без расширения `.jpg`/`.jpeg`;
+`cover_too_large` — больше 512 КБ, в том числе после снятия EXIF, если сайт
+его снимает (`limit` и `size` — в байтах), или сторона
+больше 4096 px (`max_side`, `width`, `height`); `busy` — курс в этот момент
+меняет другой запрос (публикация релиза, другая обложка): ничего не
+записано, повтор безопасен. Отказ ничего не пишет.
+
+```json
+{ "ok": false, "error": { "code": "cover_too_large",
+  "message": "Обложка больше 512 КБ", "limit": 524288, "size": 1782579 } }
+```
+
+Квота места ученика (`student_files_quota_mb`) загрузку обложки не
+останавливает: обложку загружает учётка конвейера. На диске файл называется
+по курсу и отпечатку содержимого (`<id курса>-1a2b3c4d5e.jpg`), а не по
+`file_name`: одновременные загрузки разных курсов не делят один путь.
 
 ## `lms_frappe_app.api.authoring.publish_course`
 
