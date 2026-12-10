@@ -313,14 +313,22 @@ def раздел(
 	}
 
 
-def схема_документа(course: str, artifact: str, title: str, blocks, purpose: str | None = None) -> dict:
+def схема_документа(
+	course: str,
+	artifact: str,
+	title: str,
+	blocks,
+	purpose: str | None = None,
+	summary: list | None = None,
+) -> dict:
 	"""Схема документа курса новой версией — ответом в форме контракта:
 	`{ok, data: {id, course, artifact, version}}` или `{ok, error}`.
 
 	`blocks` — разделы в форме релиза (`раздел`) с `lesson` — уроком, на
-	котором раздел показывается. Схему документа курса пишет релиз; тестам
-	движка нужна схема и без релиза. Пишется тем же `записать_схему` и с теми
-	же флагами, что и у релиза.
+	котором раздел показывается; `summary` — «Коротко» документа, как в
+	релизе. Схему документа курса пишет релиз; тестам движка нужна схема и без
+	релиза. Пишется тем же `записать_схему` и с теми же флагами, что и у
+	релиза.
 	"""
 	from lms_frappe_app.agent_learning.artifacts.course import записать_схему
 	from lms_frappe_app.agent_learning.releases.document import ФЛАГИ_ЗАПИСИ
@@ -328,7 +336,9 @@ def схема_документа(course: str, artifact: str, title: str, blocks
 
 	@контракт
 	def записать() -> dict:
-		версия = записать_схему(course, artifact, title, список(blocks), purpose=purpose, флаги=ФЛАГИ_ЗАПИСИ)
+		версия = записать_схему(
+			course, artifact, title, список(blocks), purpose=purpose, summary=summary, флаги=ФЛАГИ_ЗАПИСИ
+		)
 		return {"id": версия["id"], "course": course, "artifact": версия["slug"], "version": версия["version"]}
 
 	return записать()

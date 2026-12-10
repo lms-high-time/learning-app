@@ -44,6 +44,7 @@ from pathlib import Path
 		"additionalProperties",
 		"items",
 		"minItems",
+		"maxItems",
 		"enum",
 		"const",
 		"pattern",
@@ -179,6 +180,8 @@ def _список(узел: dict, значение: list, путь: str, кор�
 	найдено = []
 	if len(значение) < узел.get("minItems", 0):
 		найдено.append(_ошибка(путь, f"элементов меньше {узел['minItems']}"))
+	if "maxItems" in узел and len(значение) > узел["maxItems"]:
+		найдено.append(_ошибка(путь, f"элементов больше {узел['maxItems']}"))
 	if "items" in узел:
 		for номер, элемент in enumerate(значение):
 			найдено += ошибки(элемент, узел["items"], f"{путь}[{номер}]", корень)

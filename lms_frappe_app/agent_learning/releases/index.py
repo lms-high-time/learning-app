@@ -48,6 +48,7 @@ import json
 
 import frappe
 
+from lms_frappe_app.agent_learning.artifacts.schema import из_json
 from lms_frappe_app.agent_learning.catalog import read as каталог
 
 РЕЛИЗ = "Agent Course Release"
@@ -171,6 +172,7 @@ def строки(релиз: dict, главы: dict[str, str], уроки: dict[
 				"description": с["description"],
 				"rows": с["rows"],
 				"columns": в_json(с["columns"]),
+				"chain": в_json(с["chain"]) if "chain" in с else None,
 			}
 		)
 	таблицы["agent_frame"] = в_json(рамка_курса)
@@ -240,7 +242,8 @@ def цели(релиз: str) -> dict[str, list[dict]]:
 
 
 def разделы_документа(релиз: str) -> list[dict]:
-	"""Разделы документа релиза по порядку — как в релизе: `{key, title, description, rows, columns}`."""
+	"""Разделы документа релиза по порядку — как в релизе: `{key, title, description, rows,
+	columns}` и `chain`, если раздел её задал."""
 	return [
 		{
 			"key": р.section_key,
@@ -248,11 +251,12 @@ def разделы_документа(релиз: str) -> list[dict]:
 			"description": р.description,
 			"rows": р.rows,
 			"columns": json.loads(р.columns) if р.columns else [],
+			**({"chain": из_json(р.chain)} if р.chain else {}),
 		}
 		for р in frappe.get_all(
 			РАЗДЕЛ,
 			filters={"parenttype": РЕЛИЗ, "parent": релиз},
-			fields=["section_key", "title", "description", "rows", "columns"],
+			fields=["section_key", "title", "description", "rows", "columns", "chain"],
 			order_by="idx asc",
 		)
 	]

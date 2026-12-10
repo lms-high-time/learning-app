@@ -236,7 +236,21 @@
         "key": {"$ref": "#/$defs/key"},
         "title": {"$ref": "#/$defs/text"},
         "purpose": {"$ref": "#/$defs/public_text"},
-        "sections": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/section"}}
+        "sections": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/section"}},
+        "summary": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "required": ["label", "section", "column"],
+            "additionalProperties": false,
+            "properties": {
+              "label": {"$ref": "#/$defs/text"},
+              "section": {"$ref": "#/$defs/key"},
+              "column": {"$ref": "#/$defs/key"}
+            }
+          }
+        }
       }
     },
     "section": {
@@ -257,6 +271,8 @@
             "properties": {
               "key": {"$ref": "#/$defs/key"},
               "title": {"$ref": "#/$defs/text"},
+              "short": {"$ref": "#/$defs/text"},
+              "group": {"type": "string", "minLength": 1, "maxLength": 60},
               "required": {
                 "anyOf": [
                   {"type": "boolean"},
@@ -270,6 +286,12 @@
               }
             }
           }
+        },
+        "chain": {
+          "type": "object",
+          "required": ["who"],
+          "additionalProperties": false,
+          "properties": {"who": {"$ref": "#/$defs/key"}}
         }
       }
     }

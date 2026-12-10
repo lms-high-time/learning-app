@@ -53,9 +53,11 @@ class IntegrationTestArtifactAPI(IntegrationTestCase):
 		self.схема([{**ЖУРНАЛ, "lesson": self.урок}, ПРАВИЛА])
 		frappe.set_user(self.ученик)
 
-	def схема(self, разделы: list, ключ: str = "agreements_log") -> str:
+	def схема(self, разделы: list, ключ: str = "agreements_log", summary: list | None = None) -> str:
 		frappe.set_user("Administrator")
-		ответ = схема_документа(self.курс, ключ, "Журнал договорённостей", разделы, purpose="Зачем журнал")
+		ответ = схема_документа(
+			self.курс, ключ, "Журнал договорённостей", разделы, purpose="Зачем журнал", summary=summary
+		)
 		self.assertTrue(ответ["ok"], ответ)
 		frappe.set_user(self.ученик)
 		return ответ["data"]["id"]
@@ -120,6 +122,7 @@ class IntegrationTestArtifactAPI(IntegrationTestCase):
 		)
 		self.assertNotIn("items", правила)
 		self.assertNotIn("values", журнал)
+		self.assertNotIn("summary", документ)
 
 		with self.subTest("перечень и прогресс"):
 			[перечень] = student.artifact(self.курс)["data"]["artifacts"]
@@ -134,6 +137,23 @@ class IntegrationTestArtifactAPI(IntegrationTestCase):
 			)
 			курс = next(к for к in student.get_my_progress()["data"]["courses"] if к["id"] == self.курс)
 			self.assertEqual(курс["documents"], [перечень])
+
+	def test_вид_документа_в_ответе(self):
+		"""Группы и короткие подписи колонок, цепочка блока и «Коротко» документа
+		доходят до `artifact` (learning-services#940); без них ключей нет — это
+		проверяет `test_запись_и_чтение`."""
+		колонки = [
+			{**ЖУРНАЛ["columns"][0], "group": "Что обсудили", "short": "Тема"},
+			*ЖУРНАЛ["columns"][1:],
+		]
+		коротко = [{"label": "Первая тема", "section": "agreements", "column": "topic"}]
+		self.схема([{**ЖУРНАЛ, "columns": колонки, "chain": {"who": "owner"}}, ПРАВИЛА], summary=коротко)
+
+		документ = self.документ()
+		журнал, правила = документ["blocks"]
+		self.assertEqual(документ["summary"], коротко)
+		self.assertEqual((журнал["columns"], журнал["chain"]), (колонки, {"who": "owner"}))
+		self.assertNotIn("chain", правила)
 
 	def test_очистка(self):
 		"""Очистка незаведённого документа — не отказ и документа не заводит;

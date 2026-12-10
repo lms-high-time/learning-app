@@ -9,6 +9,13 @@
 `{key, title, required}`: `required` — `true`, `false` или
 `{"if_column": <колонка того же раздела>}` — обязательна, когда та непуста.
 Значение клетки и поля — текст.
+
+Вид документа (learning-services#940) — необязательные ключи, каждый есть,
+только когда задан: у колонки `group` — название группы, в которую автор
+поместил колонку, — и `short` — её короткая подпись; у раздела `many` —
+`chain: {who: <колонка>}`: колонка, где записано, кто действует в строке,
+строки раздела по порядку составляют цепочку; у документа — «Коротко»
+(`проверить_коротко`).
 """
 
 from __future__ import annotations
@@ -27,23 +34,34 @@ from lms_frappe_app.agent_learning.errors import Отказ
 #: (`releases.checks`) и компилятор курса — разбором этого модуля, поэтому
 #: присваивание верхнего уровня и литерал.
 КЛЮЧ = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+#: Предел названия группы колонок — тот же, что `maxLength` у `group` в схеме релиза.
+ДЛИНА_ГРУППЫ = 60
+#: Пунктов «Коротко» не больше — тот же предел, что `maxItems` у `summary` в схеме релиза.
+ПУНКТОВ_КОРОТКО = 5
+
+
+def из_json(сырое):
+	"""Поле JSON схемы: в базе — строкой, из релиза — значением. Пусто или не
+	JSON — `None`."""
+	if isinstance(сырое, str):
+		try:
+			return json.loads(сырое) if сырое.strip() else None
+		except ValueError:
+			return None
+	return сырое
 
 
 def колонки(блок) -> list[dict]:
 	"""Колонки блока схемы списком; в базе они JSON-строкой."""
-	сырое = блок.get("columns") if isinstance(блок, dict) else getattr(блок, "columns", None)
-	if isinstance(сырое, str):
-		try:
-			сырое = json.loads(сырое) if сырое.strip() else []
-		except ValueError:
-			return []
-	return [dict(к) for к in сырое or [] if isinstance(к, dict)]
+	сырое = из_json(блок.get("columns") if isinstance(блок, dict) else getattr(блок, "columns", None))
+	return [dict(к) for к in сырое or [] if isinstance(к, dict)] if isinstance(сырое, list) else []
 
 
 def раздел(блок) -> dict:
-	"""Блок схемы (строка базы или словарь) — разделом."""
+	"""Блок схемы (строка базы или словарь) — разделом; `chain` — только у
+	раздела с цепочкой."""
 	поле = блок.get if isinstance(блок, dict) else lambda имя: getattr(блок, имя, None)
-	return {
+	итог = {
 		"key": поле("block_key") or поле("key"),
 		"title": поле("title"),
 		"description": поле("description") or None,
@@ -51,6 +69,16 @@ def раздел(блок) -> dict:
 		"rows": поле("rows"),
 		"columns": колонки(блок),
 	}
+	цепочка = из_json(поле("chain"))
+	if isinstance(цепочка, dict):
+		итог["chain"] = цепочка
+	return итог
+
+
+def коротко_схемы(схема) -> list[dict] | None:
+	"""«Коротко» схемы документа (строки базы или словаря) списком; не задано — `None`."""
+	сырое = из_json(схема.get("summary") if isinstance(схема, dict) else getattr(схема, "summary", None))
+	return сырое if isinstance(сырое, list) and сырое else None
 
 
 def проверить_раздел(описание) -> dict:
@@ -86,7 +114,7 @@ def проверить_раздел(описание) -> dict:
 				key=ключ,
 				column=колонка["key"],
 			)
-	return {
+	итог = {
 		"key": ключ,
 		"title": str(описание.get("title") or "").strip() or ключ,
 		"description": str(описание.get("description") or "").strip() or None,
@@ -94,6 +122,21 @@ def проверить_раздел(описание) -> dict:
 		"rows": описание["rows"],
 		"columns": колонки_раздела,
 	}
+	цепочка = описание.get("chain")
+	if цепочка is not None:
+		итог["chain"] = _цепочка(цепочка, итог["rows"], ключи, ключ)
+	return итог
+
+
+def _цепочка(цепочка, rows: str, ключи: list[str], ключ: str) -> dict:
+	"""Цепочка раздела — `{who}`: у раздела `many`, `who` — его колонка."""
+	if rows != МНОГО:
+		raise Отказ(НЕВЕРНАЯ_СХЕМА, "Цепочка — только у раздела many", key=ключ)
+	if not isinstance(цепочка, dict) or set(цепочка) != {"who"}:
+		raise Отказ(НЕВЕРНАЯ_СХЕМА, "Цепочка — объект {who}", key=ключ)
+	if not isinstance(цепочка["who"], str) or цепочка["who"] not in ключи:
+		raise Отказ(НЕВЕРНАЯ_СХЕМА, "chain.who — колонка того же раздела", key=ключ, column=цепочка["who"])
+	return {"who": цепочка["who"]}
 
 
 def _колонка(описание, ключ: str) -> dict:
@@ -114,7 +157,21 @@ def _колонка(описание, ключ: str) -> dict:
 		обязательна = bool(обязательна)
 	else:
 		raise Отказ(НЕВЕРНАЯ_СХЕМА, "required — true, false или {if_column}", key=ключ, column=имя)
-	return {"key": имя, "title": str(описание.get("title") or "").strip() or имя, "required": обязательна}
+	итог = {"key": имя, "title": str(описание.get("title") or "").strip() or имя, "required": обязательна}
+	for поле, предел in (("group", ДЛИНА_ГРУППЫ), ("short", None)):
+		значение = описание.get(поле)
+		if значение is None:
+			continue
+		текст = значение.strip() if isinstance(значение, str) else ""
+		if not текст or (предел and len(текст) > предел):
+			raise Отказ(
+				НЕВЕРНАЯ_СХЕМА,
+				f"{поле} колонки — непустая строка" + (f" до {предел} знаков" if предел else ""),
+				key=ключ,
+				column=имя,
+			)
+		итог[поле] = текст
+	return итог
 
 
 def проверить_документ(разделы: list[dict]) -> None:
@@ -142,3 +199,35 @@ def проверить_документ(разделы: list[dict]) -> None:
 					key=р["key"],
 					field=к["key"],
 				)
+
+
+def проверить_коротко(пункты, разделы: list[dict]) -> list[dict] | None:
+	"""«Коротко» документа — в каноническом виде; неверное — отказ; нет пунктов — `None`.
+
+	Пункт — `{label, section, column}`: подпись и значение колонки раздела —
+	у раздела `many` в первой строке, у раздела `one` его поле. `разделы` —
+	проверенные (`проверить_раздел`).
+	"""
+	if пункты is None or пункты == []:
+		return None
+	if not isinstance(пункты, list) or len(пункты) > ПУНКТОВ_КОРОТКО:
+		raise Отказ(НЕВЕРНАЯ_СХЕМА, f"«Коротко» — список до {ПУНКТОВ_КОРОТКО} пунктов")
+	колонки_разделов = {р["key"]: {к["key"] for к in р["columns"]} for р in разделы}
+	итог = []
+	for пункт in пункты:
+		if not isinstance(пункт, dict) or set(пункт) != {"label", "section", "column"}:
+			raise Отказ(НЕВЕРНАЯ_СХЕМА, "Пункт «Коротко» — объект {label, section, column}")
+		подпись = пункт["label"].strip() if isinstance(пункт["label"], str) else ""
+		if not подпись:
+			raise Отказ(НЕВЕРНАЯ_СХЕМА, "Подпись пункта «Коротко» — непустая строка")
+		if not isinstance(пункт["section"], str) or пункт["section"] not in колонки_разделов:
+			raise Отказ(НЕВЕРНАЯ_СХЕМА, "Раздела пункта «Коротко» нет в документе", key=пункт["section"])
+		if not isinstance(пункт["column"], str) or пункт["column"] not in колонки_разделов[пункт["section"]]:
+			raise Отказ(
+				НЕВЕРНАЯ_СХЕМА,
+				"Колонки пункта «Коротко» нет в разделе",
+				key=пункт["section"],
+				column=пункт["column"],
+			)
+		итог.append({"label": подпись, "section": пункт["section"], "column": пункт["column"]})
+	return итог
