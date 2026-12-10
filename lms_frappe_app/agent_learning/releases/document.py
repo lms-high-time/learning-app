@@ -18,8 +18,10 @@ from lms_frappe_app.agent_learning.releases.course_guard import ИЗ_РЕЛИЗ�
 
 ДОКУМЕНТ = "Agent Course Artifact"
 БЛОК = "Agent Artifact Block"
-#: Поля блока, по которым схема из релиза сверяется с действующей версией.
-ПОЛЯ_БЛОКА = ("block_key", "title", "description", "lesson", "rows", "columns", "chain")
+#: Поля блока, по которым схема из релиза сверяется с действующей версией:
+#: текстовые — как есть, JSON — значениями (`_как_есть`).
+ПОЛЯ_БЛОКА_ТЕКСТОМ = ("block_key", "title", "description", "lesson", "rows")
+ПОЛЯ_БЛОКА_JSON = ("columns", "chain")
 #: Флаги записи схемы публикацией. `Why:` у Course Creator на схемы только
 #: чтение, а мимо публикации схему курса из релиза не правит никто
 #: (`course_guard.проверить_документ`, learning-services#526).
@@ -94,7 +96,7 @@ def _та_же(действующая, документ: dict, блоки: list[
 	старые = frappe.get_all(
 		БЛОК,
 		filters={"parenttype": ДОКУМЕНТ, "parent": действующая.name},
-		fields=list(ПОЛЯ_БЛОКА),
+		fields=[*ПОЛЯ_БЛОКА_ТЕКСТОМ, *ПОЛЯ_БЛОКА_JSON],
 		order_by="idx asc",
 	)
 	return [_как_есть(с) for с in новые] == [_как_есть(с) for с in старые]
@@ -103,7 +105,7 @@ def _та_же(действующая, документ: dict, блоки: list[
 def _как_есть(строка) -> tuple:
 	"""Строка блока для сверки: JSON-поля — значениями, а не строками."""
 	return (
-		*(строка.get(п) or None for п in ПОЛЯ_БЛОКА[:-2]),
+		*(строка.get(п) or None for п in ПОЛЯ_БЛОКА_ТЕКСТОМ),
 		колонки(строка),
 		из_json(строка.get("chain")),
 	)

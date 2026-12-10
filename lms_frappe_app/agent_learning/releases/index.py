@@ -48,6 +48,7 @@ import json
 
 import frappe
 
+from lms_frappe_app.agent_learning.artifacts.schema import из_json
 from lms_frappe_app.agent_learning.catalog import read as каталог
 
 РЕЛИЗ = "Agent Course Release"
@@ -250,7 +251,7 @@ def разделы_документа(релиз: str) -> list[dict]:
 			"description": р.description,
 			"rows": р.rows,
 			"columns": json.loads(р.columns) if р.columns else [],
-			**({"chain": json.loads(р.chain)} if р.chain else {}),
+			**({"chain": из_json(р.chain)} if р.chain else {}),
 		}
 		for р in frappe.get_all(
 			РАЗДЕЛ,

@@ -55,7 +55,7 @@
    "fieldname": "summary",
    "fieldtype": "JSON",
    "label": "Коротко",
-   "description": "До 5 пунктов {label, section, column}: подпись и колонка раздела, значение — из первой записи раздела. Пусто — блока «Коротко» нет",
+   "description": "Пункты {label, section, column}: подпись и значение колонки раздела — у раздела many в первой строке, у раздела one его поле. Пусто — «Коротко» нет",
    "report_hide": 1,
    "print_hide": 1
   },
@@ -90,7 +90,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-11 12:00:00.000000",
+ "modified": "2026-12-11 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Agent Learning",
  "name": "Agent Course Artifact",

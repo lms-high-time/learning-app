@@ -100,6 +100,24 @@ class IntegrationTestДокументИзРелиза(IntegrationTestCase):
 		self.assertEqual(json.loads(summary), релиз["document"]["summary"])
 		self.assertEqual(self.спроецировать(с_видом_документа(пример_релиза()), "notebook")["version"], 1)
 
+	def test_пробелы_вида_документа_срезаются_и_версию_не_плодят(self):
+		"""Группа и подпись «Коротко» хранятся без пробелов по краям; тот же релиз
+		ещё раз сверяется с ними в той же форме — версия та же."""
+
+		def релиз_с_пробелами() -> dict:
+			релиз = с_видом_документа(пример_релиза())
+			релиз["document"]["sections"][0]["columns"][0]["group"] = "  Что обсудили  "
+			релиз["document"]["summary"][0]["label"] = " Первая тема "
+			return релиз
+
+		self.assertEqual(self.спроецировать(релиз_с_пробелами())["version"], 1)
+		self.assertEqual(json.loads(self.блоки()["log"].columns)[0]["group"], "Что обсудили")
+		summary = frappe.db.get_value(
+			СХЕМА, {"course": self.курс, "slug": "notebook", "is_active": 1}, "summary"
+		)
+		self.assertEqual(json.loads(summary)[0]["label"], "Первая тема")
+		self.assertEqual(self.спроецировать(релиз_с_пробелами(), "notebook")["version"], 1)
+
 	def test_правка_вида_документа_новая_версия(self):
 		"""Релиз, в котором поменялись только «Коротко» или цепочка, — новая версия
 		схемы. Правки копятся: каждая — единственная разница с прошлой публикацией."""

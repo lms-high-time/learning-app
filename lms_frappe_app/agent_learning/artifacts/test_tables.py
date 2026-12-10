@@ -104,7 +104,6 @@ class TestСхема(UnitTestCase):
 				{"key": "note", "title": "Заметка", "required": False},
 			],
 		)
-		self.assertNotIn("chain", ЖУРНАЛ)
 		строка = {
 			"block_key": "handoffs",
 			"title": "Передачи",

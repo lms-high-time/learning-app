@@ -23,7 +23,7 @@ from lms_frappe_app.agent_learning.doctype.agent_course_artifact.agent_course_ar
 from lms_frappe_app.agent_learning.errors import УРОК_НЕ_НАЙДЕН, Отказ
 
 #: Поля блока схемы, которые читает движок.
-ПОЛЯ_БЛОКА = ("block_key", "title", "description", "lesson", "rows", "columns", "chain")
+ПОЛЯ_БЛОКА = ("block_key", "title", "description", "lesson", "rows", "columns")
 
 
 def _схемы_курса(course: str) -> list:
@@ -94,13 +94,14 @@ def _блок_схемы(course: str, artifact: str, key: str):
 	return схема, блок
 
 
-def проверить_схему(разделы: list, summary=None) -> tuple[list[dict], str | None]:
-	"""Строки схемы документа и её «Коротко» — такими, какими их запишет
-	`записать_схему`; неверные — отказ. Ничего не пишет.
+def проверить_схему(разделы: list, summary: list | None = None) -> tuple[list[dict], str | None]:
+	"""Строки схемы документа и её «Коротко» JSON-строкой (`None` — «Коротко»
+	нет) — такими, какими их запишет `записать_схему`; неверные — отказ.
+	Ничего не пишет.
 
 	`разделы` — разделы релиза (`schema.проверить_раздел`) с `lesson` — уроком,
-	на котором раздел показывается; `summary` — «Коротко» релиза
-	(`schema.проверить_коротко`), JSON-строкой или `None`. `Why:` публикация
+	на котором раздел показывается; `summary` — пункты «Коротко» в форме релиза
+	(`schema.проверить_коротко`). `Why:` публикация
 	релиза сверяет документ релиза с действующей схемой в той форме, в какой
 	его запишет `записать_схему`, — иначе разница в записи плодила бы версии.
 	"""

@@ -5,6 +5,9 @@
 
 import unittest
 
+from frappe.tests import UnitTestCase
+
+from lms_frappe_app.agent_learning.artifacts import schema as схема_документа
 from lms_frappe_app.agent_learning.releases import schema
 from lms_frappe_app.tests.release_sample import перевести, пример_релиза, с_видом_документа, с_компетенциями
 
@@ -75,6 +78,20 @@ class TestСхемаРелиза(unittest.TestCase):
 	def test_путь_ошибки_указывает_место(self):
 		ошибки = schema.ошибки({"format": "lms-release/1"})
 		self.assertIn({"path": "$", "message": "нет поля «course»"}, ошибки)
+
+
+class UnitTestПределыВидаДокумента(UnitTestCase):
+	def test_пределы_вида_документа_совпадают_с_движком(self):
+		"""Предел группы колонки и пунктов «Коротко» в схеме релиза — те же, что
+		у движка документов: иначе релиз, прошедший схему, падал бы посреди
+		публикации, или движок принимал бы то, что схема отвергла
+		(learning-services#940)."""
+		определения = schema.схема()["$defs"]
+		колонка = определения["section"]["properties"]["columns"]["items"]["properties"]
+		self.assertEqual(колонка["group"]["maxLength"], схема_документа.ДЛИНА_ГРУППЫ)
+		self.assertEqual(
+			определения["document"]["properties"]["summary"]["maxItems"], схема_документа.ПУНКТОВ_КОРОТКО
+		)
 
 
 def _без_документа(релиз: dict) -> None:
@@ -155,21 +172,9 @@ class TestСхемаНаПримере(unittest.TestCase):
 				{"path": "$.lessons[2].homework.due_days", "message": "меньше 0"},
 			),
 			(
-				"группа колонки длиннее 60",
-				lambda релиз: релиз["document"]["sections"][0]["columns"][0].update(group="г" * 61),
-				{"path": "$.document.sections[0].columns[0].group", "message": "строка длиннее 60"},
-			),
-			(
 				"цепочка с лишним полем",
 				lambda релиз: с_видом_документа(релиз)["document"]["sections"][0]["chain"].update(step="x"),
 				{"path": "$.document.sections[0].chain.step", "message": "лишнее поле"},
-			),
-			(
-				"«Коротко» длиннее пяти",
-				lambda релиз: с_видом_документа(релиз)["document"].update(
-					summary=[{"label": "Тема", "section": "log", "column": "topic"}] * 6
-				),
-				{"path": "$.document.summary", "message": "элементов больше 5"},
 			),
 			(
 				"ни один вариант по типу",

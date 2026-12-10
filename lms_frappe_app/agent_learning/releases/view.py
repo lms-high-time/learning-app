@@ -159,7 +159,7 @@ def _документ(курс: str, релиз: str, ключ: str | None) -> d
 		["title", "purpose", "summary"],
 		as_dict=True,
 	)
-	коротко = schema.коротко(схема) if схема else None
+	коротко = schema.коротко_схемы(схема) if схема else None
 	return {
 		"key": ключ,
 		"title": схема.title if схема else None,
