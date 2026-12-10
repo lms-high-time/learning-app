@@ -5006,8 +5006,9 @@ HEAD`:
 повторяется, — `duplicate_key` с тем же `where`), `chapter_order`, `quiz_correct`, `duplicate_option_text` — тексты
 вариантов вопроса совпадают без учёта регистра и пробелов (`where` —
 `questions[<вопрос>].options`), `document_key`, `document_chain` — цепочка
-у раздела `one` (`where` — `sections[<раздел>].chain`), `document_label_empty` — группа или короткая подпись
-колонки, подпись пункта «Коротко» из одних пробелов (`where` —
+у раздела `one` (`where` — `sections[<раздел>].chain`),
+`document_label_empty` — группа или короткая подпись колонки, подпись пункта
+«Коротко» из одних пробелов (`where` —
 `sections[<раздел>].columns[<колонка>].group` или `.short`,
 `document.summary[<номер>].label`), `text_too_long`,
 `title_forbidden_chars` — `<` или `>` в названии главы, урока, домашки или

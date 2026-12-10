@@ -13,7 +13,7 @@
 import frappe
 
 from lms_frappe_app.agent_learning.artifacts.course import записать_схему, проверить_схему
-from lms_frappe_app.agent_learning.artifacts.schema import из_json, колонки
+from lms_frappe_app.agent_learning.artifacts.schema import из_json
 from lms_frappe_app.agent_learning.releases.course_guard import ИЗ_РЕЛИЗА
 
 ДОКУМЕНТ = "Agent Course Artifact"
@@ -103,11 +103,11 @@ def _та_же(действующая, документ: dict, блоки: list[
 
 
 def _как_есть(строка) -> tuple:
-	"""Строка блока для сверки: JSON-поля — значениями, а не строками."""
+	"""Строка блока для сверки: JSON-поля — значениями, а не строками; пустое
+	значение — как не заданное (`[]` колонок и пустое поле — одно и то же)."""
 	return (
 		*(строка.get(п) or None for п in ПОЛЯ_БЛОКА_ТЕКСТОМ),
-		колонки(строка),
-		из_json(строка.get("chain")),
+		*(из_json(строка.get(п)) or None for п in ПОЛЯ_БЛОКА_JSON),
 	)
 
 
