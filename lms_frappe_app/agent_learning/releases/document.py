@@ -4,21 +4,22 @@
 """Схема документа курса из релиза (learning-services#500).
 
 Раздел документа релиза — блок схемы с теми же ключом, названием, описанием,
-`rows` и колонками. Ключи те же, что в релизе: данные учеников живут между
-версиями схемы по ключам, и правка релиза их не рушит. Тот же документ — та
-же версия схемы: новая пишется, только когда схема изменилась.
+`rows`, колонками и цепочкой; «Коротко» документа — у схемы. Ключи те же,
+что в релизе: данные учеников живут между версиями схемы по ключам, и правка
+релиза их не рушит. Тот же документ — та же версия схемы: новая пишется,
+только когда схема изменилась.
 """
 
 import frappe
 
 from lms_frappe_app.agent_learning.artifacts.course import записать_схему, проверить_схему
-from lms_frappe_app.agent_learning.artifacts.schema import колонки
+from lms_frappe_app.agent_learning.artifacts.schema import из_json, колонки
 from lms_frappe_app.agent_learning.releases.course_guard import ИЗ_РЕЛИЗА
 
 ДОКУМЕНТ = "Agent Course Artifact"
 БЛОК = "Agent Artifact Block"
 #: Поля блока, по которым схема из релиза сверяется с действующей версией.
-ПОЛЯ_БЛОКА = ("block_key", "title", "description", "lesson", "rows", "columns")
+ПОЛЯ_БЛОКА = ("block_key", "title", "description", "lesson", "rows", "columns", "chain")
 #: Флаги записи схемы публикацией. `Why:` у Course Creator на схемы только
 #: чтение, а мимо публикации схему курса из релиза не правит никто
 #: (`course_guard.проверить_документ`, learning-services#526).
@@ -46,7 +47,7 @@ def спроецировать(
 	действующая = frappe.db.get_value(
 		ДОКУМЕНТ,
 		{"course": курс, "slug": документ["key"], "is_active": 1},
-		["name", "version", "title", "purpose"],
+		["name", "version", "title", "purpose", "summary"],
 		as_dict=True,
 	)
 	if действующая and _та_же(действующая, документ, блоки):
@@ -58,6 +59,7 @@ def спроецировать(
 		блоки,
 		purpose=документ["purpose"],
 		флаги=ФЛАГИ_ЗАПИСИ,
+		summary=документ.get("summary"),
 	)
 	return {"artifact": версия["slug"], "version": версия["version"]}
 
@@ -76,6 +78,7 @@ def _блоки(документ: dict, уроки_релиза: list[dict], у�
 			"lesson": первый.get(раздел["key"]),
 			"rows": раздел["rows"],
 			"columns": раздел["columns"],
+			"chain": раздел.get("chain"),
 		}
 		for раздел in документ["sections"]
 	]
@@ -85,7 +88,9 @@ def _та_же(действующая, документ: dict, блоки: list[
 	"""Схема из релиза совпадает с действующей версией — новая версия не нужна."""
 	if (действующая.title, действующая.purpose or None) != (документ["title"], документ["purpose"] or None):
 		return False
-	новые = проверить_схему(блоки)
+	новые, коротко = проверить_схему(блоки, документ.get("summary"))
+	if из_json(коротко) != из_json(действующая.summary):
+		return False
 	старые = frappe.get_all(
 		БЛОК,
 		filters={"parenttype": ДОКУМЕНТ, "parent": действующая.name},
@@ -96,7 +101,12 @@ def _та_же(действующая, документ: dict, блоки: list[
 
 
 def _как_есть(строка) -> tuple:
-	return (*(строка.get(п) or None for п in ПОЛЯ_БЛОКА[:-1]), колонки(строка))
+	"""Строка блока для сверки: JSON-поля — значениями, а не строками."""
+	return (
+		*(строка.get(п) or None for п in ПОЛЯ_БЛОКА[:-2]),
+		колонки(строка),
+		из_json(строка.get("chain")),
+	)
 
 
 def _снять(курс: str, ключ: str) -> None:

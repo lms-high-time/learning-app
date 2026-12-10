@@ -6,7 +6,13 @@
 import unittest
 
 from lms_frappe_app.agent_learning.releases import checks
-from lms_frappe_app.tests.release_sample import перевести, пример_релиза, с_входной_проверкой, с_компетенциями
+from lms_frappe_app.tests.release_sample import (
+	перевести,
+	пример_релиза,
+	с_видом_документа,
+	с_входной_проверкой,
+	с_компетенциями,
+)
 
 
 def _коды(релиз) -> list[str]:
@@ -64,6 +70,7 @@ class TestПроверкиРелиза(unittest.TestCase):
 			"перевод карточки и всех глав": перевести,
 			"цели уроков по компетенциям каталога": с_компетенциями,
 			"нити входной проверки": с_входной_проверкой,
+			"вид документа: группы, цепочка, «Коротко»": с_видом_документа,
 			"уроки нити не список": lambda р: р["agent"].update(
 				entry_check={"strands": [{"key": "EC2", "lessons": "l-9"}]}
 			),
@@ -118,6 +125,59 @@ class TestПроверкиРелиза(unittest.TestCase):
 				р = пример_релиза()
 				правка(р)
 				self.assertIn(код, _коды(р))
+
+	def test_вид_документа_по_правке(self):
+		"""Цепочка — только у раздела `many` и по своей колонке, «Коротко» — по
+		разделу документа и его колонке; коды — как у компилятора курса
+		(learning-services#940)."""
+
+		def пункт(**правка):
+			return lambda р: р["document"]["summary"].__setitem__(
+				0, {"label": "Тема", "section": "log", "column": "topic", **правка}
+			)
+
+		for случай, правка, проблема in (
+			(
+				"цепочка у раздела one",
+				lambda р: р["document"]["sections"][1].update(chain={"who": "scope"}),
+				{"code": "document_chain", "where": "sections[rules].chain"},
+			),
+			(
+				"цепочка на чужую колонку",
+				lambda р: р["document"]["sections"][0].update(chain={"who": "scope"}),
+				{"code": "broken_ref", "where": "sections[log].chain.who", "key": "scope"},
+			),
+			(
+				"«Коротко» на раздел не из документа",
+				пункт(section="nope"),
+				{"code": "broken_ref", "where": "document.summary", "key": "nope"},
+			),
+			(
+				"«Коротко» на колонку другого раздела",
+				пункт(column="scope"),
+				{"code": "broken_ref", "where": "document.summary", "key": "log.scope"},
+			),
+			# Схема релиза пропускает строку из пробелов, движок документов — нет.
+			(
+				"группа из пробелов",
+				lambda р: р["document"]["sections"][0]["columns"][0].update(group="  "),
+				{"code": "document_label_empty", "where": "sections[log].columns[topic].group"},
+			),
+			(
+				"короткая подпись из пробелов",
+				lambda р: р["document"]["sections"][0]["columns"][0].update(short=" "),
+				{"code": "document_label_empty", "where": "sections[log].columns[topic].short"},
+			),
+			(
+				"подпись «Коротко» из пробелов",
+				пункт(label=" "),
+				{"code": "document_label_empty", "where": "document.summary[0].label"},
+			),
+		):
+			with self.subTest(случай):
+				р = с_видом_документа(пример_релиза())
+				правка(р)
+				self.assertEqual(checks.проблемы(р), ([проблема], []))
 
 	def test_компетенции_урока_без_каталога(self):
 		"""Цель урока по компетенции в релизе без каталога — битая ссылка: карты компетенций у

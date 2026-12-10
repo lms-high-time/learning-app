@@ -11,7 +11,8 @@
   "description",
   "lesson",
   "rows",
-  "columns"
+  "columns",
+  "chain"
  ],
  "fields": [
   {
@@ -60,7 +61,15 @@
    "fieldname": "columns",
    "fieldtype": "JSON",
    "label": "Колонки",
-   "description": "Колонки раздела, как в релизе: key, title, required",
+   "description": "Колонки раздела, как в релизе: key, title, required; необязательно — group и short",
+   "print_hide": 1,
+   "report_hide": 1
+  },
+  {
+   "fieldname": "chain",
+   "fieldtype": "JSON",
+   "label": "Цепочка",
+   "description": "Только у раздела many: {who: колонка} — ряд записей с ролью из этой колонки. Пусто — цепочки нет",
    "print_hide": 1,
    "report_hide": 1
   }
@@ -69,7 +78,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-10-13 12:00:00.000000",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Agent Learning",
  "name": "Agent Artifact Block",

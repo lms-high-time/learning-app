@@ -13,7 +13,7 @@ from lms_frappe_app.agent_learning.releases import document, projection
 # Модулем, а не именами: класс тестов проекции в этом модуле прогнался бы второй раз.
 from lms_frappe_app.agent_learning.releases import test_projection as проекция
 from lms_frappe_app.api import student
-from lms_frappe_app.tests.release_sample import пример_релиза
+from lms_frappe_app.tests.release_sample import пример_релиза, с_видом_документа
 from lms_frappe_app.tests.sample_data import зачислить, создать_куратора, создать_ученика
 
 СХЕМА = "Agent Course Artifact"
@@ -82,6 +82,41 @@ class IntegrationTestДокументИзРелиза(IntegrationTestCase):
 
 		self.assertEqual(self.спроецировать(релиз, "notebook")["version"], 2)
 		self.assertEqual(self.блоки()["rules"].description, "Как решаем теперь.")
+
+	def test_вид_документа_доходит_до_схемы(self):
+		"""Группы и короткие подписи — в колонках блока, цепочка — у блока,
+		«Коротко» — у схемы; тот же вид в новом релизе — та же версия
+		(learning-services#940)."""
+		релиз = с_видом_документа(пример_релиза())
+		self.assertEqual(self.спроецировать(релиз)["version"], 1)
+
+		журнал, правила = self.блоки()["log"], self.блоки()["rules"]
+		разделы = релиз["document"]["sections"]
+		self.assertEqual(json.loads(журнал.columns), разделы[0]["columns"])
+		self.assertEqual((json.loads(журнал.chain), правила.chain), ({"who": "responsible"}, None))
+		summary = frappe.db.get_value(
+			СХЕМА, {"course": self.курс, "slug": "notebook", "is_active": 1}, "summary"
+		)
+		self.assertEqual(json.loads(summary), релиз["document"]["summary"])
+		self.assertEqual(self.спроецировать(с_видом_документа(пример_релиза()), "notebook")["version"], 1)
+
+	def test_правка_вида_документа_новая_версия(self):
+		"""Релиз, в котором поменялись только «Коротко» или цепочка, — новая версия
+		схемы. Правки копятся: каждая — единственная разница с прошлой публикацией."""
+		релиз = с_видом_документа(пример_релиза())
+		self.спроецировать(релиз)
+		for версия, (случай, правка) in enumerate(
+			(
+				("«Коротко»", lambda р: р["document"]["summary"].pop()),
+				("цепочка", lambda р: р["document"]["sections"][0]["chain"].update(who="decision")),
+				("«Коротко» снято", lambda р: р["document"].pop("summary")),
+				("цепочка снята", lambda р: р["document"]["sections"][0].pop("chain")),
+			),
+			start=2,
+		):
+			with self.subTest(случай):
+				правка(релиз)
+				self.assertEqual(self.спроецировать(релиз, "notebook")["version"], версия)
 
 	def test_документ_ушёл_из_релиза(self):
 		self.спроецировать(пример_релиза())

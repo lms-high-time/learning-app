@@ -6,7 +6,7 @@
 import unittest
 
 from lms_frappe_app.agent_learning.releases import schema
-from lms_frappe_app.tests.release_sample import перевести, пример_релиза, с_компетенциями
+from lms_frappe_app.tests.release_sample import перевести, пример_релиза, с_видом_документа, с_компетенциями
 
 
 def _слова(узел, найдено: set) -> set:
@@ -47,6 +47,8 @@ class TestСхемаРелиза(unittest.TestCase):
 			# `3.0` в JSON Schema — целое: тип по значению, а не по записи.
 			("целое: 3.0", 3.0, {"type": "integer"}, False),
 			("целое: 3.5", 3.5, {"type": "integer"}, True),
+			("список в пределе", [1, 2], {"type": "array", "maxItems": 2}, False),
+			("список длиннее предела", [1, 2, 3], {"type": "array", "maxItems": 2}, True),
 			# `json.loads` пропускает `NaN` и `Infinity`, в JSON их нет.
 			*(
 				(f"число{с_границами}: {значение}", значение, узел, True)
@@ -94,6 +96,8 @@ class TestСхемаНаПримере(unittest.TestCase):
 			),
 			# learning-services#825: каталог компетенций и цели уроков необязательны.
 			"цели уроков по компетенциям каталога": с_компетенциями,
+			# learning-services#940: группы, короткие подписи, цепочка и «Коротко» необязательны.
+			"вид документа": с_видом_документа,
 		}.items():
 			with self.subTest(случай):
 				релиз = пример_релиза()
@@ -149,6 +153,23 @@ class TestСхемаНаПримере(unittest.TestCase):
 				"отрицательный срок домашки",
 				lambda релиз: релиз["lessons"][2]["homework"].update(due_days=-1),
 				{"path": "$.lessons[2].homework.due_days", "message": "меньше 0"},
+			),
+			(
+				"группа колонки длиннее 60",
+				lambda релиз: релиз["document"]["sections"][0]["columns"][0].update(group="г" * 61),
+				{"path": "$.document.sections[0].columns[0].group", "message": "строка длиннее 60"},
+			),
+			(
+				"цепочка с лишним полем",
+				lambda релиз: с_видом_документа(релиз)["document"]["sections"][0]["chain"].update(step="x"),
+				{"path": "$.document.sections[0].chain.step", "message": "лишнее поле"},
+			),
+			(
+				"«Коротко» длиннее пяти",
+				lambda релиз: с_видом_документа(релиз)["document"].update(
+					summary=[{"label": "Тема", "section": "log", "column": "topic"}] * 6
+				),
+				{"path": "$.document.summary", "message": "элементов больше 5"},
 			),
 			(
 				"ни один вариант по типу",

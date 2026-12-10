@@ -6,7 +6,7 @@ from frappe.model.document import Document
 
 class AgentArtifactBlock(Document):
 	"""Блок схемы документа — раздел релиза: ключ, название, описание для
-	ученика, урок, `rows` и колонки.
+	ученика, урок, `rows`, колонки и цепочка (`chain`, только у `many`).
 
 	Наружу ключ зовётся `key`, в схеме — `block_key`: `key` — зарезервированное
 	слово SQL, и экранирует его Frappe не везде. Та же причина, что у

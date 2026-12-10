@@ -9,6 +9,7 @@
 """
 
 import io
+import json
 
 import frappe
 from frappe.tests import UnitTestCase
@@ -79,6 +80,79 @@ class TestСхема(UnitTestCase):
 			},
 		)
 
+	def test_вид_раздела_только_заданный(self):
+		"""Группа, короткая подпись и цепочка — в разделе, только когда заданы
+		(learning-services#940); из строки базы раздел читает их так же."""
+		раздел = schema.проверить_раздел(
+			{
+				"key": "handoffs",
+				"rows": "many",
+				"chain": {"who": "role"},
+				"columns": [
+					{"key": "role", "title": "Роль", "group": "  Кто передаёт  ", "short": " Роль "},
+					{"key": "step", "title": "Шаг", "group": "г" * 60},
+					{"key": "note", "title": "Заметка", "group": None, "short": None},
+				],
+			}
+		)
+		self.assertEqual(раздел["chain"], {"who": "role"})
+		self.assertEqual(
+			раздел["columns"],
+			[
+				{"key": "role", "title": "Роль", "required": False, "group": "Кто передаёт", "short": "Роль"},
+				{"key": "step", "title": "Шаг", "required": False, "group": "г" * 60},
+				{"key": "note", "title": "Заметка", "required": False},
+			],
+		)
+		self.assertNotIn("chain", ЖУРНАЛ)
+		строка = {
+			"block_key": "handoffs",
+			"title": "Передачи",
+			"rows": "many",
+			"columns": json.dumps(раздел["columns"]),
+			"chain": json.dumps(раздел["chain"]),
+		}
+		self.assertEqual(
+			(schema.раздел(строка)["chain"], schema.раздел(строка)["columns"]),
+			(раздел["chain"], раздел["columns"]),
+		)
+		self.assertNotIn("chain", schema.раздел({**строка, "chain": None}))
+
+	def test_коротко(self):
+		"""«Коротко» документа: до пяти пунктов `{label, section, column}`, ссылки —
+		на раздел документа и его колонку (learning-services#940)."""
+		разделы = [ЖУРНАЛ, ПРАВИЛА]
+
+		def пункт(**правка) -> dict:
+			return {"label": "Тема", "section": "agreements", "column": "topic", **правка}
+
+		self.assertEqual(
+			schema.проверить_коротко(
+				[пункт(label="  Тема  "), пункт(label="Способ", section="how_we_decide", column="method")],
+				разделы,
+			),
+			[пункт(), {"label": "Способ", "section": "how_we_decide", "column": "method"}],
+		)
+		for пусто in (None, []):
+			with self.subTest(f"нет пунктов: {пусто!r}"):
+				self.assertIsNone(schema.проверить_коротко(пусто, разделы))
+		for имя, пункты in {
+			"не список": пункт(),
+			"больше пяти": [пункт()] * 6,
+			"пункт не объект": ["Тема"],
+			"нет раздела": [пункт(section="nope")],
+			"колонка не из раздела": [пункт(column="method")],
+			"лишний ключ": [{**пункт(), "hint": "x"}],
+			"нет подписи": [{"section": "agreements", "column": "topic"}],
+			"подпись из пробелов": [пункт(label=" ")],
+		}.items():
+			with self.subTest(имя):
+				отказ(
+					self,
+					codes.НЕВЕРНАЯ_СХЕМА,
+					lambda пункты=пункты: schema.проверить_коротко(пункты, разделы),
+				)
+
 	def test_неверный_раздел_отказ(self):
 		def раздел(**правка):
 			return {"key": "log", "rows": "many", "columns": [{"key": "topic"}], **правка}
@@ -96,6 +170,15 @@ class TestСхема(UnitTestCase):
 			"лишний ключ условия": раздел(
 				columns=[{"key": "a"}, {"key": "b", "required": {"if_column": "a", "x": 1}}]
 			),
+			"группа не строкой": раздел(columns=[{"key": "a", "group": 1}]),
+			"группа из пробелов": раздел(columns=[{"key": "a", "group": "  "}]),
+			"группа длиннее 60": раздел(columns=[{"key": "a", "group": "г" * 61}]),
+			"короткая подпись не строкой": раздел(columns=[{"key": "a", "short": ["Тема"]}]),
+			"короткая подпись пустая": раздел(columns=[{"key": "a", "short": ""}]),
+			"цепочка у раздела one": раздел(rows="one", chain={"who": "topic"}),
+			"цепочка на чужую колонку": раздел(chain={"who": "role"}),
+			"цепочка с лишним ключом": раздел(chain={"who": "topic", "step": "topic"}),
+			"цепочка не объектом": раздел(chain="topic"),
 		}.items():
 			with self.subTest(имя):
 				отказ(self, codes.НЕВЕРНАЯ_СХЕМА, lambda описание=описание: schema.проверить_раздел(описание))

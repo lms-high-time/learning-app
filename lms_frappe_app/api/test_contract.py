@@ -487,6 +487,8 @@ class IntegrationTestContractExamples(IntegrationTestCase):
 			artifact="summary",
 			title="Резюме проекта",
 			blocks=[раздел("goal", "Цель", lesson=с_квизом, description="Одной фразой")],
+			# «Коротко» — ключ ответа `artifact`, только когда задано (learning-services#940).
+			summary=[{"label": "Цель", "section": "goal", "column": "goal"}],
 		)
 
 		self.сверить("authoring.course_revision", authoring.course_revision(course=курс))

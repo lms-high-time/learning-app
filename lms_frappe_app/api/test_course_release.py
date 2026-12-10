@@ -7,7 +7,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from lms_frappe_app.api import authoring
-from lms_frappe_app.tests.release_sample import пример_релиза, релиз_двух_целей
+from lms_frappe_app.tests.release_sample import пример_релиза, релиз_двух_целей, с_видом_документа
 from lms_frappe_app.tests.sample_data import создать_куратора, создать_курс, создать_ученика
 
 
@@ -150,7 +150,22 @@ class IntegrationTestПросмотрРелиза(IntegrationTestCase):
 			("notebook", "Тетрадь", "Зачем ученику тетрадь."),
 		)
 		self.assertEqual(документ["sections"], образец["sections"])
+		self.assertNotIn("summary", документ)
 		self.assertNotIn("agent", данные)
+
+	def test_вид_документа_как_в_релизе(self):
+		"""Группы, короткие подписи, цепочка и «Коротко» — в документе релиза как в
+		релизе (learning-services#940); без них ключей нет — `test_автор_видит_релиз_с_ответами`."""
+		self.свой_курс()
+		релиз = с_видом_документа(пример_релиза(self.ключ))
+		self.опубликовать(релиз)
+
+		документ = self.просмотр()["document"]
+
+		self.assertEqual(
+			(документ["sections"], документ["summary"]),
+			(релиз["document"]["sections"], релиз["document"]["summary"]),
+		)
 
 	def test_новый_релиз_виден_сразу(self):
 		self.свой_курс()

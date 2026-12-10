@@ -14,6 +14,7 @@ import json
 
 import frappe
 
+from lms_frappe_app.agent_learning.artifacts import schema
 from lms_frappe_app.agent_learning.catalog import read as каталог
 from lms_frappe_app.agent_learning.releases import document, index
 
@@ -142,23 +143,29 @@ def _урок(строка, цели: list[dict], вопросы: list[dict]) ->
 
 
 def _документ(курс: str, релиз: str, ключ: str | None) -> dict | None:
-	"""Документ релиза: название и назначение — из схемы документа курса, которую
-	пишет публикация этого релиза; разделы — из индекса.
+	"""Документ релиза: название, назначение и «Коротко» (`summary`, если задано)
+	— из схемы документа курса, которую пишет публикация этого релиза; разделы —
+	из индекса.
 
-	`Why:` названия и назначения документа в индексе нет, а читать ради них
-	снимок — мегабайты на вызов; действующая схема с ключом документа
+	`Why:` названия, назначения и «Коротко» документа в индексе нет, а читать
+	ради них снимок — мегабайты на вызов; действующая схема с ключом документа
 	действующего релиза — его проекция.
 	"""
 	if not ключ:
 		return None
 	схема = frappe.db.get_value(
-		document.ДОКУМЕНТ, {"course": курс, "slug": ключ, "is_active": 1}, ["title", "purpose"], as_dict=True
+		document.ДОКУМЕНТ,
+		{"course": курс, "slug": ключ, "is_active": 1},
+		["title", "purpose", "summary"],
+		as_dict=True,
 	)
+	коротко = schema.коротко(схема) if схема else None
 	return {
 		"key": ключ,
 		"title": схема.title if схема else None,
 		"purpose": (схема.purpose or None) if схема else None,
 		"sections": index.разделы_документа(релиз),
+		**({"summary": коротко} if коротко else {}),
 	}
 
 

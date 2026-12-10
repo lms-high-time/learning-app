@@ -23,7 +23,7 @@ from lms_frappe_app.agent_learning.doctype.agent_course_artifact.agent_course_ar
 from lms_frappe_app.agent_learning.errors import УРОК_НЕ_НАЙДЕН, Отказ
 
 #: Поля блока схемы, которые читает движок.
-ПОЛЯ_БЛОКА = ("block_key", "title", "description", "lesson", "rows", "columns")
+ПОЛЯ_БЛОКА = ("block_key", "title", "description", "lesson", "rows", "columns", "chain")
 
 
 def _схемы_курса(course: str) -> list:
@@ -94,21 +94,23 @@ def _блок_схемы(course: str, artifact: str, key: str):
 	return схема, блок
 
 
-def проверить_схему(разделы: list) -> list[dict]:
-	"""Строки схемы документа — такими, какими их запишет `записать_схему`;
-	неверные — отказ. Ничего не пишет.
+def проверить_схему(разделы: list, summary=None) -> tuple[list[dict], str | None]:
+	"""Строки схемы документа и её «Коротко» — такими, какими их запишет
+	`записать_схему`; неверные — отказ. Ничего не пишет.
 
 	`разделы` — разделы релиза (`schema.проверить_раздел`) с `lesson` — уроком,
-	на котором раздел показывается. `Why:` публикация релиза сверяет документ
-	релиза с действующей схемой в той форме, в какой его запишет
-	`записать_схему`, — иначе разница в записи плодила бы версии.
+	на котором раздел показывается; `summary` — «Коротко» релиза
+	(`schema.проверить_коротко`), JSON-строкой или `None`. `Why:` публикация
+	релиза сверяет документ релиза с действующей схемой в той форме, в какой
+	его запишет `записать_схему`, — иначе разница в записи плодила бы версии.
 	"""
 	проверенные = [schema.проверить_раздел(р) for р in разделы]
 	schema.проверить_документ(проверенные)
+	коротко = schema.проверить_коротко(summary, проверенные)
 	for р in проверенные:
 		if р["lesson"] and not frappe.db.exists("Course Lesson", р["lesson"]):
 			raise Отказ(УРОК_НЕ_НАЙДЕН, "Course Lesson не найден", id=р["lesson"])
-	return [
+	строки = [
 		{
 			"block_key": р["key"],
 			"title": р["title"],
@@ -116,9 +118,11 @@ def проверить_схему(разделы: list) -> list[dict]:
 			"lesson": р["lesson"],
 			"rows": р["rows"],
 			"columns": json.dumps(р["columns"], ensure_ascii=False),
+			"chain": json.dumps(р["chain"], ensure_ascii=False) if "chain" in р else None,
 		}
 		for р in проверенные
 	]
+	return строки, json.dumps(коротко, ensure_ascii=False) if коротко else None
 
 
 def записать_схему(
@@ -128,17 +132,19 @@ def записать_схему(
 	разделы: list,
 	purpose: str | None = None,
 	флаги: dict | None = None,
+	summary: list | None = None,
 ) -> dict:
 	"""Схема документа курса новой версией; неверная — отказ до записи.
 
 	`purpose` не назван — остаётся у прежней версии (learning-services#462).
-	Пустая строка его убирает. Прежнюю версию снимает с действия контроллер,
-	из базы она не уходит.
+	Пустая строка его убирает. `summary` — «Коротко» новой версии; не назван —
+	его нет. Прежнюю версию снимает с действия контроллер, из базы она не
+	уходит.
 
 	`флаги` — флаги записи схемы: так публикация пишет её без проверки прав и
 	со своей пометкой (`releases.document`).
 	"""
-	строки = проверить_схему(разделы)
+	строки, коротко = проверить_схему(разделы, summary)
 	ключ = нормализовать_ключ(artifact)
 	if purpose is None:
 		purpose = frappe.db.get_value(
@@ -152,6 +158,7 @@ def записать_схему(
 			"is_active": 1,
 			"title": title,
 			"purpose": (purpose or "").strip() or None,
+			"summary": коротко,
 			"blocks": строки,
 		}
 	)
