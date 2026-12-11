@@ -77,6 +77,8 @@ from frappe.translate import get_translations_from_csv
 	"agent_learning/artifacts/values.py": None,
 	"agent_learning/artifacts/write.py": None,
 	"agent_learning/artifacts/course.py": ("_действующая_схема", "_блок_схемы"),
+	# Выгрузка и лист документа: отказ формата видит человек (learning-services#949).
+	"www/artifacts.py": None,
 	"agent_learning/spaces.py": None,
 	"agent_learning/programs.py": None,
 	"agent_learning/write_limits.py": None,

@@ -18,6 +18,7 @@
 НЕЧЕГО_ПИСАТЬ = "artifact_nothing_to_write"
 ОЧИСТКА_С_ЗАПИСЬЮ = "artifact_clear_with_content"
 ПРАВКА_ЗАПОЛНЕННОГО = "artifact_overwrite"
+НЕИЗВЕСТНЫЙ_ФОРМАТ = "artifact_unknown_format"
 
 АРТЕФАКТ_НЕ_НАЙДЕН = "artifact_not_found"
 БЛОК_НЕ_НАЙДЕН = "artifact_block_not_found"

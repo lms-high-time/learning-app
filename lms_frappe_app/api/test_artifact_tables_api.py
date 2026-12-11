@@ -290,3 +290,43 @@ class IntegrationTestArtifactAPI(IntegrationTestCase):
 				self.assertEqual(frappe.response["filename"], "agreements_log.xlsx")
 				книга = load_workbook(BytesIO(frappe.response["filecontent"]))
 				self.assertEqual(книга.sheetnames, ["Договорённости", лист])
+
+	def test_выгрузка_pdf_и_неизвестный_формат(self):
+		"""PDF печатается из листа (learning-services#949); разметка листа — в
+		`test_tables`. Формата вне списка нет — отказ, а не markdown."""
+		from lms_frappe_app.www.artifacts import download
+
+		from pypdf import PdfReader
+
+		# `src=…` в ответе — текст: печать PDF не подставляет в него адрес сайта.
+		self.записать("agreements", rows=[{"topic": "Ретро", "decision": "src=main.py"}])
+		download(self.курс, "agreements_log", format="pdf")
+		self.assertEqual(frappe.response["filename"], "agreements_log.pdf")
+		self.assertTrue(frappe.response["filecontent"].startswith(b"%PDF"))
+		текст = PdfReader(BytesIO(frappe.response["filecontent"])).pages[0].extract_text()
+		self.assertIn("Ретро", текст)
+		self.assertIn("src=main.py", текст)
+
+		with self.assertRaises(Отказ) as отказ:
+			download(self.курс, "agreements_log", format="docx")
+		self.assertEqual(
+			(отказ.exception.код, отказ.exception.подробности["formats"]),
+			(codes.НЕИЗВЕСТНЫЙ_ФОРМАТ, ["md", "xlsx", "pdf"]),
+		)
+
+	def test_лист_документа(self):
+		"""`preview` отдаёт лист строкой — с теми же правами, что выгрузка."""
+		from lms_frappe_app.www.artifacts import preview
+
+		self.записать("agreements", rows=[{"topic": "Ретро"}])
+		ответ = preview(self.курс, "agreements_log")
+		self.assertTrue(ответ["ok"], ответ)
+		self.assertTrue(ответ["data"]["html"].startswith("<!doctype html>"))
+		self.assertIn("<h3>Ретро</h3>", ответ["data"]["html"])
+
+		frappe.set_user("Administrator")
+		чужой = создать_ученика(f"doc-other-{frappe.generate_hash(length=6)}@example.com")
+		frappe.set_user(чужой)
+		ответ = preview(self.курс, "agreements_log")
+		self.assertEqual(ответ["error"]["code"], "not_enrolled")
+		self.assertNotIn("data", ответ)

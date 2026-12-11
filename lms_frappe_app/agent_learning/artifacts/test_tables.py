@@ -506,3 +506,135 @@ class TestВыгрузка(UnitTestCase):
 			[к.value for к in книга["Fields"][1]] + [к.value for к in книга["Fields"][2]][:2],
 			["Section", "Field", "Value", "Как мы решаем", "Способ"],
 		)
+
+
+class TestЛист(UnitTestCase):
+	"""Лист документа — HTML предпросмотра и PDF (learning-services#949)."""
+
+	ЖУРНАЛ_ЛИСТА = schema.проверить_раздел(
+		{
+			"key": "agreements",
+			"title": "Договорённости",
+			"rows": "many",
+			"columns": [
+				{"key": "topic", "title": "Тема: о чём договорились", "required": True},
+				{"key": "decision", "title": "Решение: что выбрали и почему"},
+				{"key": "owner", "title": "Кто отвечает за исполнение", "short": "Ответственный"},
+				{"key": "note", "title": "Заметка"},
+			],
+		}
+	)
+
+	def лист(self, д: dict, разделы=None, **параметры) -> str:
+		return export.собрать_html(
+			"Журнал", разделы or [self.ЖУРНАЛ_ЛИСТА, ПРАВИЛА], д, **{"язык": "ru", **параметры}
+		)
+
+	def test_короткая_подпись(self):
+		for колонка, подпись in (
+			({"title": "Тема: о чём договорились", "short": "Тема договора"}, "Тема договора"),
+			({"title": "Тема: о чём: договорились"}, "Тема"),
+			({"title": "Кто отвечает"}, "Кто отвечает"),
+			({"title": ": без начала"}, ": без начала"),
+		):
+			with self.subTest(колонка["title"]):
+				self.assertEqual(export.короткая_подпись(колонка), подпись)
+
+	def test_только_заполненные_ответы_с_короткими_подписями(self):
+		д = data.записать(
+			self.ЖУРНАЛ_ЛИСТА,
+			None,
+			rows=[
+				{"topic": "Ретро", "decision": "Раз в две недели", "owner": "Маша"},
+				{},
+				{"decision": "Без темы"},
+			],
+		)
+		лист = self.лист(д, автор="Анна Петрова", курс="Договорённости в команде")
+
+		self.assertTrue(лист.startswith("<!doctype html>"))
+		# Заголовки раздела и записи — на одной странице с первым ответом.
+		self.assertIn(
+			'<div class="keep"><h2>Договорённости</h2><h3>Ретро</h3>'
+			'<dl><div class="pair"><dt>Решение</dt><dd>Раз в две недели</dd></div></dl></div>',
+			лист,
+		)
+		self.assertIn("<dt>Ответственный</dt><dd>Маша</dd>", лист)
+		# Первая колонка — заголовок записи; без неё — «Запись N» по порядку
+		# заполненных записей: заведённая пустая строка — не запись.
+		self.assertIn("<h3>Запись 2</h3>", лист)
+		for нет in ("Заметка", "Тема", "Как мы решаем", "Кто отвечает"):
+			with self.subTest(нет):
+				self.assertNotIn(нет, лист)
+		self.assertIn("Анна Петрова", лист)
+		self.assertIn('<p class="course">Курс: Договорённости в команде</p>', лист)
+		self.assertNotIn("<script", лист)
+
+		пустой = self.лист(data.данные(None))
+		self.assertIn('<p class="empty">Не заполнено.</p>', пустой)
+
+	def test_коротко(self):
+		д = data.записать(ПРАВИЛА, None, fields={"method": "Согласие"})
+		коротко = [
+			{"label": "Как решаем", "section": "how_we_decide", "column": "method"},
+			{"label": "Первая тема", "section": "agreements", "column": "topic"},
+		]
+		for язык, пусто, заголовок in (
+			("ru", "ещё не определено", "Коротко"),
+			("en", "not decided yet", "In short"),
+		):
+			with self.subTest(язык):
+				лист = self.лист(д, коротко=коротко, язык=язык)
+				self.assertIn(
+					f'<section class="summary"><h2>{заголовок}</h2><dl>'
+					'<div class="pair"><dt>Как решаем</dt><dd>Согласие</dd></div>'
+					f'<div class="pair"><dt>Первая тема</dt><dd class="empty">{пусто}</dd></div>',
+					лист,
+				)
+		# Без «Коротко» в схеме — нет блока.
+		self.assertNotIn('class="summary"', self.лист(д))
+
+	def test_черновик_пока_готовы_не_все_разделы(self):
+		д = data.записать(self.ЖУРНАЛ_ЛИСТА, None, rows=[{"topic": "Ретро"}])
+		self.assertEqual(export.готовность([self.ЖУРНАЛ_ЛИСТА, ПРАВИЛА], д), (1, 2))
+		self.assertIn('<p class="draft">Черновик · Готово 1 из 2 разделов</p>', self.лист(д))
+		self.assertIn(
+			'<p class="draft">Draft · 0 of 1 section ready</p>',
+			self.лист(data.данные(None), разделы=[ПРАВИЛА], язык="en"),
+		)
+		self.assertIn("Готово 0 из 1 раздела", self.лист(data.данные(None), разделы=[ПРАВИЛА]))
+
+		д = data.записать(ПРАВИЛА, д, fields={"method": "Согласие"})
+		self.assertNotIn('class="draft"', self.лист(д))
+
+	def test_разметка_из_ответа_экранирована(self):
+		"""Ответы, названия, подписи и имя автора — текст: лист показывают на
+		странице и печатают в PDF."""
+		раздел = schema.проверить_раздел(
+			{
+				"key": "notes",
+				"title": "Заметки <i>",
+				"rows": "one",
+				"columns": [{"key": "text", "title": "Текст <b>", "short": "Текст <u>"}],
+			}
+		)
+		д = data.данные({"fields": {"text": "<script>alert(1)</script>\n<b>жирно</b> & ещё"}})
+		лист = export.собрать_html(
+			"Журнал <img src=x>",
+			[раздел],
+			д,
+			автор='Анна <a href="x">',
+			курс="<s>курс</s>",
+			коротко=[{"label": "<em>итог</em>", "section": "notes", "column": "text"}],
+			язык="ru",
+		)
+		тело = лист.split("</style>", 1)[1]
+		for сырое in ("<script", "<b>", "<i>", "<u>", "<img", "<a ", "<s>", "<em>"):
+			with self.subTest(сырое):
+				self.assertNotIn(сырое, тело)
+		# Перенос строки в ответе — как есть: лист держит его стилем `pre-wrap`.
+		# `(` и `=` — сущностями: их не тронет `scrub_urls` при печати PDF.
+		self.assertIn(
+			"<dd>&lt;script&gt;alert&#40;1)&lt;/script&gt;\n&lt;b&gt;жирно&lt;/b&gt; &amp; ещё</dd>", тело
+		)
+		self.assertIn("<dt>Текст &lt;u&gt;</dt>", тело)
