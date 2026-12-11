@@ -12,12 +12,13 @@ import json
 import re
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import frappe
 from frappe import _
 from frappe.model.delete_doc import delete_dynamic_links
 from frappe.query_builder import Order
-from frappe.utils import getdate, now_datetime, nowdate
+from frappe.utils import get_system_timezone, getdate, now_datetime, nowdate
 
 from lms_frappe_app.agent_learning import announcements, entry_check, html_text, quiz, release_quiz
 from lms_frappe_app.agent_learning import homework as домашка
@@ -36,7 +37,11 @@ from lms_frappe_app.agent_learning.artifacts.document import (
 	_блоки_урока,
 	_перечень_артефактов,
 	_пустые_блоки_урока,
+	_с_поясом,
+	отметить_просмотренным,
 )
+from lms_frappe_app.agent_learning.artifacts.codes import НЕВЕРНОЕ_ЗНАЧЕНИЕ
+from lms_frappe_app.agent_learning.consent import от_имени
 from lms_frappe_app.agent_learning.artifacts.write import записать_блок
 # Функцией, а не модулем: параметр `files` в `submit_homework` затеняет имя.
 from lms_frappe_app.agent_learning.uploads import из_base64
@@ -97,7 +102,7 @@ from lms_frappe_app.agent_learning.runs import service as прохождения
 from lms_frappe_app.agent_learning.permissions import видит_всё
 from lms_frappe_app.agent_learning.profile import КЛЮЧИ_ПРОФИЛЯ, заполненность, профиль
 from lms_frappe_app.agent_learning.structure import уроки_курса
-from lms_frappe_app.api import контракт, текущий_пользователь
+from lms_frappe_app.api import запрос_агента, контракт, текущий_пользователь
 
 НЕЧЕГО_УЧИТЬ = "nothing_to_study"
 #: Схемы с этим ключом нет в уроке занятия (`lesson_diagram`).
@@ -114,6 +119,8 @@ from lms_frappe_app.api import контракт, текущий_пользова
 ОЧЕРЕДЬ_НЕ_ПУСТА = "course_queue_open"
 ПУНКТЫ_ОТКРЫТЫ = "goals_open"
 ЧУЖОЙ_ПРОФИЛЬ = "not_your_profile"
+#: Просмотр документа отмечает только страница, сессией (`artifact_seen`).
+ПРОСМОТР_НА_САЙТЕ = "artifact_seen_on_site_only"
 ПОЛЬЗОВАТЕЛЬ_НЕ_НАЙДЕН = "user_not_found"
 ЗАНЯТИЕ_ЗАКРЫТО = "session_closed"
 НЕВЕРНОЕ_СОСТОЯНИЕ = "invalid_chat_state"
@@ -1236,19 +1243,24 @@ def artifact(course: str, artifact: str | None = None, space: str | None = None)
 	Без ключа — перечисление: что за документы и насколько собраны. С ключом
 	— блоки со схемой и данными ученика. Один вызов и на обзор, и на чтение:
 	два инструмента для одного вопроса агент выбирает наугад.
+
+	`new_since_visit` — что агент записал после просмотра на сайте — только
+	сайту. `Why:` агенту по токену это шум: он сам и писал, а инструменты MCP
+	не меняются.
 	"""
 	ученик = текущий_пользователь()
 	_требовать_доступ_к_курсу(ученик, course)
 	пространство = пространства.пространство_курса(ученик, course, space)
+	новое = not запрос_агента()
 	if artifact is None:
 		return {
 			"course": course,
 			"space": пространства.наружу(пространство),
-			"artifacts": _перечень_артефактов(ученик, course, пространство),
+			"artifacts": _перечень_артефактов(ученик, course, пространство, новое=новое),
 		}
 	return {
 		"space": пространства.наружу(пространство),
-		**_артефакт_целиком(ученик, course, пространство, artifact),
+		**_артефакт_целиком(ученик, course, пространство, artifact, новое=новое),
 	}
 
 
@@ -1292,6 +1304,7 @@ def update_artifact(
 		fields=fields,
 		clear=clear,
 		fill_only=fill_only,
+		агент=запрос_агента(),
 	)
 	# Документ собирают посреди занятия — лучший момент напомнить, где урок
 	# по целям (learning-services#409). Вне занятия ключа нет.
@@ -1299,6 +1312,54 @@ def update_artifact(
 	if прогресс is not None:
 		ответ["objectives_progress"] = прогресс
 	return ответ
+
+
+@frappe.whitelist(methods=["POST"])
+@частота("запись")
+@контракт
+def artifact_seen(course: str, artifact: str, space: str | None = None, modified: str | None = None) -> dict:
+	"""Ученик посмотрел на сайте, что агент записал в документ: «Отметить
+	просмотренными» (learning-services#953). Дальше `new_since_visit` у
+	`artifact` — только то, что агент запишет после этого.
+
+	`modified` — `modified` документа, который показала страница: записанное
+	агентом после него остаётся новым.
+
+	Только сессией сайта самого ученика: с заголовком `Authorization` или под
+	«Войти как» — отказ, как у согласия (`api.consent`). `Why:` просмотр —
+	действие ученика на странице; агент или вошедший за ученика, отметив его,
+	спрятали бы от ученика то, что дописал агент.
+	"""
+	ученик = текущий_пользователь()
+	if (frappe.request and frappe.get_request_header("Authorization")) or от_имени():
+		raise Отказ(
+			ПРОСМОТР_НА_САЙТЕ, _("Only the learner can mark a document as seen, on the document page")
+		)
+	_требовать_доступ_к_курсу(ученик, course)
+	пространство = пространства.пространство_курса(ученик, course, space)
+	ключ, просмотрено = отметить_просмотренным(
+		ученик, course, пространство, artifact, показан=_время_сайта(modified, "modified")
+	)
+	return {
+		"course": course,
+		"artifact": ключ,
+		"space": пространства.наружу(пространство),
+		"seen_at": _с_поясом(просмотрено) if просмотрено else None,
+	}
+
+
+def _время_сайта(значение: str | None, имя: str) -> datetime | None:
+	"""ISO 8601 из ответа (со смещением или без) — наивным временем пояса сайта,
+	как Frappe хранит время; пусто — `None`, не время — отказ."""
+	if not значение:
+		return None
+	try:
+		момент = datetime.fromisoformat(str(значение))
+	except ValueError:
+		raise Отказ(НЕВЕРНОЕ_ЗНАЧЕНИЕ, _("{0} must be a date and time").format(имя), param=имя) from None
+	if момент.tzinfo:
+		момент = момент.astimezone(ZoneInfo(get_system_timezone())).replace(tzinfo=None)
+	return момент
 
 
 # --- домашние задания (learning-services#439) ---
@@ -2363,6 +2424,8 @@ def get_my_progress(space: str | None = None) -> dict:
 	ученик = текущий_пользователь()
 	организация = _названное_или_текущее(ученик, space)
 	курсы = пространства.курсы(ученик, организация)
+	# `new_since_visit` у документов — только сайту, как у `artifact`.
+	новое = not запрос_агента()
 	занятия = frappe.get_all(
 		"Agent Learning Session",
 		filters={"student": ученик, "organization": организация or ("is", "not set")},
@@ -2384,7 +2447,7 @@ def get_my_progress(space: str | None = None) -> dict:
 				# Документ — отдельно от доли уроков: урок засчитывает квиз, и
 				# пройденный курс с пустым документом иначе не отличить от
 				# собранного (learning-services#296).
-				"documents": _перечень_артефактов(ученик, курс["course"], организация),
+				"documents": _перечень_артефактов(ученик, курс["course"], организация, новое=новое),
 			}
 			for курс in курсы
 		],

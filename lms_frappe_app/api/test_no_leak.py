@@ -190,6 +190,7 @@ class IntegrationTestNoLeakOutsideQuiz(IntegrationTestCase):
 		)
 		self.проверить("artifact", student.artifact(self.курс))
 		self.проверить("artifact", student.artifact(self.курс, "summary"))
+		self.проверить("artifact_seen", student.artifact_seen(self.курс, "summary"))
 		self.проверить(
 			"save_chat_state",
 			student.save_chat_state(занятие, json.dumps({"messages": []}), "1"),

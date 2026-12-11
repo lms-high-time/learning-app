@@ -171,8 +171,9 @@ class IntegrationTestCourseMapDocuments(IntegrationTestCase):
 		self.assertEqual(
 			документ["blocks"],
 			[
-				{"key": "goal", "title": "Цель", "filled": True},
-				{"key": "sponsor", "title": "Спонсор", "filled": False},
+				# `state` — как в перечне документов (`fill.состояние`), `filled` остаётся.
+				{"key": "goal", "title": "Цель", "filled": True, "state": "done"},
+				{"key": "sponsor", "title": "Спонсор", "filled": False, "state": "empty"},
 			],
 		)
 		self.assertTrue(карта["chapters"][0]["lessons"][0]["blocks"][0]["filled"])

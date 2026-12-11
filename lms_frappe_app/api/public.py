@@ -19,9 +19,14 @@ from lms_frappe_app.agent_learning import announcements, permissions, testers
 from lms_frappe_app.agent_learning import course_translations as переводы_курса
 from lms_frappe_app.agent_learning import programs as программы
 from lms_frappe_app.agent_learning import spaces as пространства
-from lms_frappe_app.agent_learning.artifacts import data
+from lms_frappe_app.agent_learning.artifacts import data, fill, schema
 from lms_frappe_app.agent_learning.artifacts.course import _схемы_курса
-from lms_frappe_app.agent_learning.artifacts.document import _данные_курса, _заполненность, кратко
+from lms_frappe_app.agent_learning.artifacts.document import (
+	_записи_курса,
+	_новое,
+	кратко,
+	сводка_разделов,
+)
 from lms_frappe_app.agent_learning.catalog import read as каталог
 from lms_frappe_app.agent_learning.competencies import evidence
 from lms_frappe_app.agent_learning.competencies import views as представления
@@ -36,7 +41,7 @@ from lms_frappe_app.agent_learning.errors import КУРС_НЕ_НАЙДЕН, У�
 from lms_frappe_app.agent_learning.releases import index
 from lms_frappe_app.agent_learning.runs import service as прохождения
 from lms_frappe_app.agent_learning.structure import уроки_курса, уроки_по_главам
-from lms_frappe_app.api import контракт, текущий_пользователь
+from lms_frappe_app.api import запрос_агента, контракт, текущий_пользователь
 from lms_frappe_app.api.student import _пройденные, _следующий_урок
 
 #: Куда вести ученика, когда веб-чат недоступен: там шаги подключения агента.
@@ -67,7 +72,9 @@ def course_map(course: str, space: str | None = None) -> dict:
 	всем: что курс оставит после себя, — его обещание; у блока — описание
 	для ученика. Зачисленному — ещё заполненность документа и блока. У документа —
 	ещё `blocks`: все его разделы по порядку, `key` и `title`, зачисленному — и
-	`filled` (learning-services#856).
+	`filled` (learning-services#856). Зачисленному на сайте у документа — ещё
+	`new_since_visit`, сколько ответов агент записал после просмотра, как в
+	перечне у `artifact`; агенту по Bearer ключа нет (learning-services#953).
 
 	У главы — описание из действующего релиза; зачисленному — ещё прогресс
 	главы, как у `course_outline` (learning-services#547).
@@ -123,7 +130,9 @@ def course_map(course: str, space: str | None = None) -> dict:
 		else []
 	)
 	номера = {урок: номер for номер, урок in enumerate(порядок, start=1)}
-	документы, блоки_уроков = _документы_курса(course, frappe.session.user if зачислен else None, space)
+	документы, блоки_уроков = _документы_курса(
+		course, frappe.session.user if зачислен else None, space, новое=not запрос_агента()
+	)
 	ученику = {}
 	if зачислен:
 		пройдены = _пройденные(frappe.session.user, course)
@@ -466,37 +475,44 @@ def _компетенции_карты(
 
 
 def _документы_курса(
-	course: str, ученик: str | None, space: str | None
+	course: str, ученик: str | None, space: str | None, новое: bool = False
 ) -> tuple[list[dict], dict[str, list[dict]]]:
 	"""Документы курса и их блоки по урокам; ученику — с заполненностью в пространстве.
 
 	Один проход на курс: схемы документов и, если есть ученик, его данные
 	по всем документам сразу — так же, как перечень у `artifact`. `space` —
 	чей документ показывать; без него — по правилу `spaces.пространство_курса`.
+	С `новое` ученику — ещё `new_since_visit`, как в перечне у `artifact`:
+	отметки агента читаются той же выборкой.
 	"""
 	схемы = _схемы_курса(course)
 	if not схемы:
 		return [], {}
-	данные = (
-		_данные_курса(ученик, course, пространства.пространство_курса(ученик, course, space)) if ученик else {}
+	записи = (
+		_записи_курса(ученик, course, пространства.пространство_курса(ученик, course, space), новое)
+		if ученик
+		else {}
 	)
+	данные = {slug: data.данные(запись.data) for slug, запись in записи.items()}
 	документы: list[dict] = []
 	по_урокам: dict[str, list[dict]] = {}
 	for схема in схемы:
 		документ = {"artifact": схема.slug, "title": схема.title}
 		свои = (данные.get(схема.slug) or data.данные(None)) if ученик else None
-		if ученик:
-			документ.update(_заполненность(схема, свои))
 		# Разделы документа — что именно в нём окажется (learning-services#856): ключ и
-		# название по порядку схемы, зачисленному — ещё заполненность, как у блока урока.
-		документ["blocks"] = [
-			{
-				"key": раздел["key"],
-				"title": раздел["title"],
-				**({"filled": раздел["filled"]} if "filled" in раздел else {}),
-			}
-			for раздел in (кратко(схема, блок, свои) for блок in схема.blocks)
-		]
+		# название по порядку схемы; зачисленному — ещё заполненность, как у блока урока,
+		# и состояние раздела, как в перечне документов (`fill.состояние`, learning-services#953).
+		if ученик:
+			сводка = сводка_разделов(схема, свои)
+			сводка["blocks"] = [{**р, "filled": р["state"] == fill.ГОТОВ} for р in сводка["blocks"]]
+			документ.update(сводка)
+			if новое:
+				запись = записи.get(схема.slug)
+				документ["new_since_visit"] = len(_новое(схема, свои, запись)) if запись else 0
+		else:
+			документ["blocks"] = [
+				{"key": р["key"], "title": р["title"]} for р in map(schema.раздел, схема.blocks)
+			]
 		документы.append(документ)
 		for блок in схема.blocks:
 			if блок.lesson:

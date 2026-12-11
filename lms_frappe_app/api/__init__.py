@@ -68,3 +68,34 @@ def текущий_пользователь() -> str:
 	if not пользователь or пользователь == "Guest":
 		frappe.throw(frappe._("Sign-in required"), frappe.AuthenticationError)
 	return пользователь
+
+
+def запрос_агента() -> bool | None:
+	"""Пришёл ли запрос от агента по OAuth-токену пользователя: `True` —
+	агент (MCP или веб-чат Cenda), `False` — сайт или другой вход, `None` —
+	вне HTTP-запроса (консоль, патч, задача, тест без `set_request`).
+
+	Агент — схема `Bearer` в заголовке **и** сессия, поднятая этим
+	заголовком: `frappe.session.sid == frappe.session.user`.
+
+	`Why:` строго и без запроса к базе. Сессия из куки несёт случайный `sid`,
+	а `frappe.set_user` ставит `sid` равным пользователю; в запросе его зовёт
+	`frappe.auth.validate_oauth`, и только после того, как oauthlib проверил
+	токен (`OAuthWebRequestValidator.validate_bearer_token`: запись `OAuth
+	Bearer Token` есть, не отозвана, не истекла, пользователь включён, области
+	клиента). Ключ API тоже ставит `sid` пользователем, но схемой `token` или
+	`basic`; хуки входа приложения (`auth_hooks`) пользователя не меняют.
+	Кука с мусорным или истёкшим `Bearer x` проходит в Frappe прежней
+	сессией — её `sid` не равен пользователю, и это не агент. Проверка
+	записи токена в базе была бы повтором той же проверки oauthlib ценой
+	запроса на каждую запись.
+	"""
+	if not getattr(frappe.local, "request", None):
+		return None
+	сессия = getattr(frappe.local, "session", None)
+	пользователь = getattr(сессия, "user", None)
+	return bool(
+		security_log.схема_авторизации() == "bearer"
+		and пользователь not in (None, "", "Guest")
+		and getattr(сессия, "sid", None) == пользователь
+	)
