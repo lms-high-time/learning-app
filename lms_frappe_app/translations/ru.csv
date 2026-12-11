@@ -155,6 +155,7 @@ Course price,Цена курса
 Course published,Курс опубликован
 Course thumbnail,Обложка курса
 Course unpublished,Курс снят с публикации
+Course: {0},Курс: {0},Document export
 Course {0} is still being prepared,Курс {0} ещё готовится
 Course {0} isn't available to team {1},Курс {0} не открыт команде {1}
 Courses,Курсы
@@ -191,6 +192,7 @@ Display correct answers after each question is attempted.,Показывать �
 "Do not refresh the page or close this window. If you do, the quiz will be submitted automatically.",Не обновляйте страницу и не закрывайте это окно. Иначе тест будет отправлен автоматически.
 Don't have an account?,Нет аккаунта?
 "Drag and drop a ZIP file, or upload from your",Перетащите ZIP-файл или загрузите со своего
+Draft,Черновик,Document export
 Due date mode must be one of: {0},Срок: {0}
 Duplicate Template,Дублировать шаблон
 Each homework assignment can have only one due date in an assignment,У задания в назначении один срок
@@ -292,6 +294,7 @@ Import via ZIP,Импорт из ZIP
 "In your teams, {0} homework assignment is awaiting review: students have submitted their work and are waiting for a response.",На проверке в ваших командах — {0} домашка: ученики сдали и ждут ответа.
 "In your teams, {0} homework assignments are awaiting review: students have submitted their work and are waiting for a response.",На проверке в ваших командах — {0} домашек: ученики сдали и ждут ответа.
 "In your teams, {0} homework assignments are awaiting review: students have submitted their work and are waiting for a response.",На проверке в ваших командах — {0} домашки: ученики сдали и ждут ответа.,few
+In short,Коротко
 In-app,В приложении
 Include in preview,Включить в предпросмотр
 Incorrect password,Неверный пароль
@@ -368,6 +371,7 @@ No students match your search,Нет студентов по вашему зап
 No thumbnail,Обложки нет
 No unread notifications,Нет непрочитанных уведомлений
 Non-profit or Government,НКО или госсектор
+not decided yet,ещё не определено
 Not filled in.,Не заполнено.
 Not yet open for enrollment.,Запись пока не открыта.
 "Nothing to write: pass rows, delete_rows, fields, or clear","Нечего записывать: rows, delete_rows, fields или clear"
@@ -457,6 +461,7 @@ Quiz deleted successfully,Тест успешно удалён
 Quiz topic,тест
 Quiz topics,тестов
 Randomize the order of questions for each attempt.,Перемешивать порядок вопросов при каждой попытке.
+Record {0},Запись {0}
 Remove row,Удалить строку
 Remove the image to pick a color instead.,"Удалите изображение, чтобы выбрать цвет."
 Reply cannot be empty.,Ответ не может быть пустым.
@@ -583,6 +588,7 @@ There are no unfinished lessons left,Незакрытых уроков не ос
 There are no unfinished lessons left in this course,В этом курсе незакрытых уроков не осталось
 There were no other sessions.,Других сессий не было.
 There's no such course assignment,Такого назначения нет
+There's no such format,Такого формата нет
 There's no such lesson,Такого урока нет
 There's no such note,Такой заметки нет
 There's no such role,Такой роли нет
@@ -784,6 +790,8 @@ user rating,оценка
 user ratings,оценок
 {0} has published a new batch {1},{0} опубликовал новый поток {1}
 {0} has published a new course {1},{0} опубликовал новый курс {1}
+{0} of {1} section ready,Готово {0} из {1} раздела
+{0} of {1} sections ready,Готово {0} из {1} разделов
 {0} homework assignment is awaiting review,{0} домашка ждёт проверки
 {0} homework assignment is awaiting review: students have submitted their work and are waiting for a response.,На проверке — {0} домашка: ученики сдали и ждут ответа.
 {0} homework assignments are awaiting review,{0} домашек ждут проверки

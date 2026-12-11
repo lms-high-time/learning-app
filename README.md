@@ -80,7 +80,9 @@ Excel. Записанное хранится по ключам разделов 
 Приложение работает внутри Frappe bench вместе с
 [Frappe Learning](https://github.com/frappe/lms). Стенд платформы собирается из
 закрытой части проекта; для разработки достаточно любого bench, куда установлены
-Learning и это приложение.
+Learning и это приложение, и `wkhtmltopdf` 0.12.6.1 с patched qt — им Frappe
+печатает PDF документа курса (`frappe.utils.pdf.get_pdf`); образ стенда и CI
+ставят его сами. Без него выгрузка PDF и её тест падают с `OSError`.
 
 **Тесты гоняются против форка [`lms-high-time/learning-fork`](https://github.com/lms-high-time/learning-fork),
 ветка `high-time`** — его ставит CI, на нём же работает стенд. Сейчас правки

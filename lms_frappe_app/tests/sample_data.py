@@ -364,6 +364,7 @@ def политика_по_умолчанию() -> None:
 			"student_writes_per_minute": 60,
 			"state_saves_per_minute": 600,
 			"homework_saves_per_hour": 30,
+			"document_pdf_per_minute": 10,
 			"student_files_quota_mb": 200,
 			"web_demo_lessons": 2,
 			"entry_check_web_strands": 3,

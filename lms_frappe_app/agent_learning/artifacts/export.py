@@ -1,21 +1,26 @@
 # Copyright (c) 2026, NikoMusaev and contributors
 # For license information, please see license.txt
 
-"""Документ наружу: markdown раздела и документа, книга Excel.
+"""Документ наружу: markdown раздела и документа, книга Excel, лист для
+предпросмотра и PDF.
 
-Подписи выгрузки — «Не заполнено», лист «Поля» и его шапка — на языке того,
-кто выгрузку получит (learning-services#767): страница выгрузки — язык
-запроса, письмо ушедшему из команды — язык получателя (`язык`). Названия
-документа, разделов и колонок — из схемы курса, как есть.
+Подписи выгрузки — «Не заполнено», лист «Поля» и его шапка, пометки листа —
+на языке того, кто выгрузку получит (learning-services#767): страница
+выгрузки — язык запроса, письмо ушедшему из команды — язык получателя
+(`язык`). Названия документа, разделов и колонок — из схемы курса, как есть.
 """
 
 from __future__ import annotations
 
 import re
+from datetime import date
+from html import escape
 
 from frappe import _
 
+from lms_frappe_app import languages
 from lms_frappe_app.agent_learning.artifacts.data import поля, строки
+from lms_frappe_app.agent_learning.artifacts.fill import заполнен, непустые_строки
 from lms_frappe_app.agent_learning.artifacts.schema import МНОГО
 
 #: Контекст переводов шапки листа полей. `Why:` у `Fields`, `Section`, `Field`
@@ -172,3 +177,248 @@ def _имя_листа(название: str, занятые: set[str], язык
 		имя = основа[: ДЛИНА_ЛИСТА - len(хвост)] + хвост
 	занятые.add(имя.lower())
 	return имя
+
+
+#: Поля страницы листа: `@page` — для печати из браузера, правило
+#: `.print-format` — для wkhtmltopdf. `Why:` wkhtmltopdf не читает `@page
+#: margin`, а поля, переданные `get_pdf` параметром, Frappe перекрывает своими
+#: (15 мм сверху и снизу, когда у страницы нет `header-html` и `footer-html`).
+#: Правило `.print-format` он читает в параметры wkhtmltopdf последним
+#: (`frappe.utils.pdf.get_print_format_styles`); элементов с этим классом в
+#: листе нет, браузеру правило ничего не меняет.
+ПОЛЯ_СВЕРХУ, ПОЛЯ_СБОКУ = "20mm", "18mm"
+#: Параметры wkhtmltopdf. `Why:` без размера Frappe взял бы его из Print
+#: Settings сайта, а лист — A4.
+ПАРАМЕТРЫ_PDF = {"page-size": "A4"}
+#: Стили листа — одни для предпросмотра на странице и для PDF (wkhtmltopdf
+#: печатает лист с `print-media-type`, то есть по `@media print`). На экране —
+#: лист шириной A4 с полями, на узком экране — по ширине. `Why:` движок PDF —
+#: старый WebKit: без переменных CSS, grid и `gap`, поэтому стили простые.
+#: Длинная ссылка без пробелов переносится (`word-wrap`), иначе её обрезал бы
+#: край листа. Шрифт — «DejaVu Serif» первым: он есть в образе, где собирается PDF.
+СТИЛЬ_ЛИСТА = f"""
+@page {{ size: A4; margin: {ПОЛЯ_СВЕРХУ} {ПОЛЯ_СБОКУ}; }}
+.print-format {{ margin-top: {ПОЛЯ_СВЕРХУ}; margin-bottom: {ПОЛЯ_СВЕРХУ}; margin-left: {ПОЛЯ_СБОКУ};
+	margin-right: {ПОЛЯ_СБОКУ}; }}
+html {{ background: #eceef1; }}
+body {{ margin: 0; padding: 32px 16px; color: #1d2026;
+	font: 11pt/1.5 "DejaVu Serif", Georgia, "Times New Roman", serif; }}
+.sheet {{ box-sizing: border-box; width: 210mm; max-width: 100%; min-height: 297mm; margin: 0 auto;
+	padding: {ПОЛЯ_СВЕРХУ} {ПОЛЯ_СБОКУ}; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+	word-wrap: break-word; overflow-wrap: break-word; }}
+.draft {{ display: inline-block; margin: 0 0 16px; padding: 2px 10px; border: 1px solid #c9a227;
+	border-radius: 3px; background: #fdf6dc; color: #5c470d; font-size: 9pt; }}
+h1 {{ margin: 0; font-size: 20pt; line-height: 1.25; }}
+.byline {{ margin: 6px 0 0; color: #5a606b; font-size: 10pt; }}
+h2 {{ margin: 28px 0 10px; padding-bottom: 4px; border-bottom: 1px solid #d5d9df; font-size: 14pt;
+	line-height: 1.3; page-break-after: avoid; }}
+h3 {{ margin: 18px 0 6px; font-size: 11.5pt; line-height: 1.35; white-space: pre-wrap;
+	page-break-after: avoid; }}
+dl {{ margin: 0; }}
+.pair {{ margin: 0 0 10px; }}
+.keep, .pair, h2, h3 {{ page-break-inside: avoid; }}
+dt {{ color: #5a606b; font-size: 9pt; line-height: 1.4; }}
+dd {{ margin: 0; white-space: pre-wrap; }}
+.summary {{ margin-top: 20px; padding: 12px 16px; border-left: 3px solid #9aa3af; background: #f5f6f8; }}
+.summary h2 {{ margin: 0 0 8px; padding: 0; border: 0; font-size: 11pt; }}
+.summary .pair:last-child {{ margin-bottom: 0; }}
+.empty {{ color: #6b7079; font-style: italic; }}
+.course {{ margin: 36px 0 0; padding-top: 8px; border-top: 1px solid #d5d9df; color: #5a606b;
+	font-size: 9pt; }}
+@media (max-width: 640px) {{
+	html {{ background: #fff; }}
+	body {{ padding: 0; }}
+	.sheet {{ width: auto; min-height: 0; padding: 18px; box-shadow: none; }}
+}}
+@media print {{
+	html {{ background: #fff; }}
+	body {{ padding: 0; }}
+	.sheet {{ width: auto; min-height: 0; padding: 0; box-shadow: none; }}
+}}
+"""
+
+
+def _html(текст: str) -> str:
+	"""Текст для листа: экранирован, и `=` и `(` — сущностями.
+
+	`Why:` `get_pdf` Frappe прогоняет весь HTML через `scrub_urls`, а её
+	регулярка ищет `src=…`, `href=…` и `:url(…)` и в тексте, не только в
+	тегах: ответ «src=main.py» в PDF стал бы «src=https://<сайт>/main.py».
+	Сущности рисуются теми же знаками, а регулярка их не узнаёт.
+	"""
+	return escape(текст).replace("=", "&#61;").replace("(", "&#40;")
+
+
+def короткая_подпись(колонка: dict) -> str:
+	"""Подпись ответа на листе: `short` колонки; без него — название до
+	первого двоеточия, без двоеточия — название целиком.
+
+	`Why:` на листе нет места вопросу целиком — «Тема: о чём договорились и
+	почему» читается подписью «Тема» (дизайн learning-services#913, §5.2).
+	"""
+	if колонка.get("short"):
+		return колонка["short"]
+	return колонка["title"].split(":", 1)[0].strip() or колонка["title"]
+
+
+def готовность(разделы: list[dict], д: dict) -> tuple[int, int]:
+	"""Сколько разделов документа готово и сколько их всего.
+
+	Готов — заполнен (`fill.заполнен`): тот же счёт, что у `filled` блока и
+	`blocks_filled` в «Моих документах», — лист не расходится со страницей.
+	"""
+	return sum(1 for р in разделы if заполнен(р, д)), len(разделы)
+
+
+def собрать_html(
+	название: str,
+	разделы: list[dict],
+	д: dict,
+	*,
+	автор: str | None = None,
+	дата: date | None = None,
+	курс: str | None = None,
+	коротко: list[dict] | None = None,
+	язык: str | None = None,
+) -> str:
+	"""Документ листом — самостоятельная страница HTML: одна и та же для
+	предпросмотра и для PDF, чтобы адресат получил ровно то, что видел ученик.
+
+	Пока готовы не все разделы — пометка «Черновик · Готово N из M разделов».
+	Дальше название, автор и дата, «Коротко» (`коротко` схемы, если задано),
+	заполненные разделы — только непустые ответы с короткими подписями
+	(`короткая_подпись`) — и курс строкой внизу. Ни чипов, ни уроков: лист
+	для того, кому документ пересылают, а не для учёбы.
+
+	Всё, что пришло извне, — ответы, названия, подписи, имя автора —
+	экранируется: лист показывают на странице платформы и печатают в PDF, и
+	разметка в ответе осталась бы разметкой. Скриптов и внешних ресурсов в
+	листе нет.
+	"""
+	готово, всего = готовность(разделы, д)
+	части = []
+	if готово < всего:
+		части.append(
+			'<p class="draft">{0} · {1}</p>'.format(
+				_html(_("Draft", lang=язык, context=КОНТЕКСТ)),
+				_html(_готово(готово, всего, язык)),
+			)
+		)
+	части.append(f"<header><h1>{_html(название or '')}</h1>")
+	подпись = " · ".join(_html(ч) for ч in (автор, languages.дата(дата, язык)) if ч)
+	if подпись:
+		части.append(f'<p class="byline">{подпись}</p>')
+	части.append("</header>")
+	if коротко:
+		части.append(_коротко_html(коротко, разделы, д, язык))
+	тело = [_раздел_html(раздел, д, язык) for раздел in разделы]
+	части += [т for т in тело if т] or [f'<p class="empty">{_html(_("Not filled in.", lang=язык))}</p>']
+	if курс:
+		части.append(
+			'<p class="course">{0}</p>'.format(
+				_html(_("Course: {0}", lang=язык, context=КОНТЕКСТ).format(курс))
+			)
+		)
+	return (
+		"<!doctype html>\n"
+		f'<html lang="{_html(languages.основной(язык))}">\n'
+		'<head>\n<meta charset="utf-8">\n'
+		'<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+		f"<title>{_html(название or '')}</title>\n"
+		f"<style>{СТИЛЬ_ЛИСТА}</style>\n"
+		"</head>\n<body>\n"
+		'<article class="sheet">\n' + "\n".join(части) + "\n</article>\n</body>\n</html>\n"
+	)
+
+
+def _готово(готово: int, всего: int, язык: str | None) -> str:
+	"""«Готово 3 из 6 разделов», «Готово 1 из 1 раздела».
+
+	Единственное и множественное — разные msgid (`languages.форма_числа`): по-
+	русски после «из» форма `one` — «раздела», `few` и `many` — «разделов».
+	"""
+	if languages.форма_числа(всего, язык) == "one":
+		return _("{0} of {1} section ready", lang=язык).format(готово, всего)
+	return _("{0} of {1} sections ready", lang=язык).format(готово, всего)
+
+
+def _пары(пары: list[tuple[str, str | None]], пусто: str = "", шапка: str = "") -> str:
+	"""Пары «подпись — ответ» разметкой `dl`; ответ `None` — `пусто` тихим
+	текстом. `шапка` — заголовки над парами: они держатся на одной странице с
+	первой парой (`keep`).
+
+	`Why:` wkhtmltopdf не знает `page-break-after: avoid`: заголовок раздела
+	оставался внизу страницы, разрезанный пополам, а его ответы уходили на
+	следующую. `page-break-inside: avoid` у обёртки он соблюдает.
+	"""
+	куски = [
+		f'<div class="pair"><dt>{_html(подпись)}</dt>'
+		+ (f"<dd>{_html(ответ)}</dd>" if ответ is not None else f'<dd class="empty">{_html(пусто)}</dd>')
+		+ "</div>"
+		for подпись, ответ in пары
+	]
+	if not шапка:
+		return f"<dl>{''.join(куски)}</dl>" if куски else ""
+	if not куски:
+		return f'<div class="keep">{шапка}</div>'
+	хвост = f"<dl>{''.join(куски[1:])}</dl>" if len(куски) > 1 else ""
+	return f'<div class="keep">{шапка}<dl>{куски[0]}</dl></div>{хвост}'
+
+
+def _ответ(значение) -> str | None:
+	"""Ответ листа текстом; пустой — `None`. Пробелы по краям обрезаются:
+	у ответа перенос строк сохраняется (`pre-wrap`), и лишний отступ был бы виден."""
+	текст = _текст(значение).strip()
+	return текст or None
+
+
+def _коротко_html(коротко: list[dict], разделы: list[dict], д: dict, язык: str | None) -> str:
+	"""Блок «Коротко»: подпись пункта и значение колонки — у раздела `many` из
+	первой записи, у раздела `one` его поле; пустое — «ещё не определено»."""
+	по_ключам = {р["key"]: р for р in разделы}
+
+	def значение(пункт: dict) -> str | None:
+		раздел = по_ключам.get(пункт["section"])
+		if раздел is None:
+			return None
+		if раздел["rows"] == МНОГО:
+			записи = непустые_строки(раздел, д)
+			return _ответ(записи[0].get(пункт["column"])) if записи else None
+		return _ответ(поля(раздел, д).get(пункт["column"]))
+
+	return '<section class="summary"><h2>{0}</h2>{1}</section>'.format(
+		_html(_("In short", lang=язык)),
+		_пары(
+			[(пункт["label"], значение(пункт)) for пункт in коротко],
+			_("not decided yet", lang=язык),
+		),
+	)
+
+
+def _раздел_html(раздел: dict, д: dict, язык: str | None) -> str:
+	"""Раздел листом; без ответов — пустая строка.
+
+	`many` — каждая запись с заголовком `h3` (значение первой колонки, без
+	него — «Запись N») и парами остальных непустых ответов; `one` — пары полей.
+	"""
+	колонки = раздел["columns"]
+	h2 = f"<h2>{_html(раздел['title'] or '')}</h2>"
+	if раздел["rows"] == МНОГО:
+		записи: list[str] = []
+		первая = колонки[0]["key"] if колонки else None
+		for номер, запись in enumerate(непустые_строки(раздел, д), start=1):
+			заголовок = _ответ(запись.get(первая))
+			пары = [
+				(короткая_подпись(к), _ответ(запись.get(к["key"])))
+				for к in колонки
+				if not (заголовок and к["key"] == первая)
+			]
+			h3 = "<h3>{0}</h3>".format(_html(заголовок or _("Record {0}", lang=язык).format(номер)))
+			записи.append(_пары([п for п in пары if п[1] is not None], шапка=("" if записи else h2) + h3))
+		тело = "".join(записи)
+	else:
+		значения = поля(раздел, д)
+		пары = [(короткая_подпись(к), _ответ(значения.get(к["key"]))) for к in колонки]
+		пары = [п for п in пары if п[1] is not None]
+		тело = _пары(пары, шапка=h2) if пары else ""
+	return f'<section class="section">{тело}</section>' if тело else ""

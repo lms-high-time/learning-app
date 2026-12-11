@@ -14,7 +14,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import frappe
-from frappe.utils import get_system_timezone
+from frappe.utils import get_system_timezone, getdate
 
 from lms_frappe_app.agent_learning.artifacts import data, export, fill, schema
 from lms_frappe_app.agent_learning.artifacts.course import _действующая_схема, _схемы_курса
@@ -198,12 +198,50 @@ def _пустые_блоки_урока(ученик: str, курс: str, lesson
 def выгрузка(
 	ученик: str, course: str, пространство: str | None, artifact: str, формат: str, язык: str | None = None
 ) -> tuple[str, bytes | str]:
-	"""Документ файлом — имя и содержимое: книга Excel или markdown.
+	"""Документ файлом — имя и содержимое: markdown (`md`), книга Excel
+	(`xlsx`) или PDF листа (`pdf`, из того же HTML, что `лист`).
 
-	`язык` — подписей выгрузки (`export`); без него — язык запроса."""
+	`язык` — подписей выгрузки (`export`); без него — язык запроса. Формат
+	проверяет вызывающий: здесь неизвестный — ошибка кода, а не отказ."""
 	схема = _действующая_схема(course, artifact)
-	данные = _данные(_экземпляр(ученик, course, схема.slug, пространство))
+	экземпляр = _экземпляр(ученик, course, схема.slug, пространство)
+	данные = _данные(экземпляр)
 	разделы = [schema.раздел(блок) for блок in схема.blocks]
 	if формат == "xlsx":
 		return f"{схема.slug}.xlsx", export.книга_xlsx(разделы, данные, язык)
-	return f"{схема.slug}.md", export.собрать_markdown(схема.title, разделы, данные, язык)
+	if формат == "pdf":
+		from frappe.utils.pdf import get_pdf
+
+		html = _html_листа(ученик, course, схема, экземпляр, разделы, данные, язык)
+		return f"{схема.slug}.pdf", get_pdf(html, dict(export.ПАРАМЕТРЫ_PDF))
+	if формат == "md":
+		return f"{схема.slug}.md", export.собрать_markdown(схема.title, разделы, данные, язык)
+	raise ValueError(f"Неизвестный формат выгрузки: {формат}")
+
+
+def лист(ученик: str, course: str, пространство: str | None, artifact: str, язык: str | None = None) -> str:
+	"""Документ листом — страница HTML, из которой собирается и PDF
+	(`export.собрать_html`): предпросмотр показывает ровно то, что получит адресат."""
+	схема = _действующая_схема(course, artifact)
+	экземпляр = _экземпляр(ученик, course, схема.slug, пространство)
+	разделы = [schema.раздел(блок) for блок in схема.blocks]
+	return _html_листа(ученик, course, схема, экземпляр, разделы, _данные(экземпляр), язык)
+
+
+def _html_листа(ученик: str, course: str, схема, экземпляр, разделы: list[dict], данные: dict, язык) -> str:
+	"""Лист документа: автор — полное имя ученика, дата — когда документ менялся.
+
+	`Why:` дата изменения, а не выгрузки: она говорит адресату, насколько
+	свежи ответы, и не меняет лист, пока не меняется документ, — предпросмотр
+	сегодня и PDF завтра совпадают. Документа ещё нет — сегодняшняя дата.
+	"""
+	return export.собрать_html(
+		схема.title,
+		разделы,
+		данные,
+		автор=frappe.db.get_value("User", ученик, "full_name"),
+		дата=getdate(экземпляр.modified if экземпляр else None),
+		курс=frappe.db.get_value("LMS Course", course, "title"),
+		коротко=schema.коротко_схемы(схема),
+		язык=язык,
+	)

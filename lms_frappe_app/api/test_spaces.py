@@ -31,6 +31,7 @@ from lms_frappe_app.tests.sample_data import (
 	создать_занятие,
 	урок_релиза,
 )
+from lms_frappe_app.www.artifacts import preview
 
 
 def завести_схему(курс: str) -> None:
@@ -471,6 +472,9 @@ class IntegrationTestSpaceChoice(IntegrationTestCase):
 		for space, текст in (("personal", "Для себя"), (self.компания, "Для компании")):
 			блоки = student.artifact(self.курс_компании, "summary", space=space)["data"]["blocks"]
 			self.assertEqual(блоки[0]["values"], {"goal": текст})
+			# Лист для предпросмотра и PDF — из документа того же пространства (#949).
+			лист = preview(self.курс_компании, "summary", space=space)["data"]["html"]
+			self.assertIn(f"<dd>{текст}</dd>", лист)
 		self.assertEqual(
 			frappe.db.count("LMS Enrollment", {"member": self.ученик, "course": self.курс_компании}), 1
 		)
