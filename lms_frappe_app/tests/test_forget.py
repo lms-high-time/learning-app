@@ -20,7 +20,7 @@ from frappe.tests import IntegrationTestCase
 
 from lms_frappe_app.api import student
 from lms_frappe_app.patches.v0_1 import forgotten_notes
-from lms_frappe_app.tests.sample_data import создать_ученика
+from lms_frappe_app.tests.sample_data import создать_курс, создать_ученика
 
 ЗАМЕТКА = "Agent Student Note"
 
@@ -57,6 +57,21 @@ class IntegrationTestForget(IntegrationTestCase):
 			frappe.db.exists("Deleted Document", {"deleted_doctype": ЗАМЕТКА, "deleted_name": имя})
 		)
 		self.assertFalse(frappe.db.exists("Version", {"ref_doctype": ЗАМЕТКА, "docname": имя}))
+
+
+	def test_факт_с_курсом_не_стирается_а_отказ_подсказывает(self):
+		"""Агент в уроке передаёт `course` и для факта: по курсу заметки нет — отказ с `fact`,
+		факт цел; стирать факт вместо заметки курса нельзя — повтор стёр бы другую заметку."""
+		курс = создать_курс(f"Курс forget {frappe.generate_hash(length=6)}")
+		frappe.set_user(self.ученик)
+		with self.subTest("нет ни заметки курса, ни факта — отказ без fact"):
+			ошибка = student.forget(key="role", course=курс)["error"]
+			self.assertEqual((ошибка["code"], ошибка.get("fact")), (student.ЗАМЕТКА_НЕ_НАЙДЕНА, None))
+		student.remember(kind="fact", key="role", text="Руководит отделом")
+		with self.subTest("факт есть — отказ с fact, факт цел"):
+			ошибка = student.forget(key="role", course=курс)["error"]
+			self.assertEqual((ошибка["code"], ошибка["fact"]), (student.ЗАМЕТКА_НЕ_НАЙДЕНА, True))
+			self.assertEqual(len(student.my_notes()["data"]["facts"]), 1)
 
 
 class IntegrationTestПатчЗабытыхЗаметок(IntegrationTestCase):
