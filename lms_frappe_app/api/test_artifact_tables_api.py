@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
+from pypdf import PdfReader
 
 from lms_frappe_app.agent_learning.artifacts import codes, write
 from lms_frappe_app.agent_learning.errors import Отказ
@@ -296,8 +297,6 @@ class IntegrationTestArtifactAPI(IntegrationTestCase):
 		`test_tables`. Формата вне списка нет — отказ, а не markdown."""
 		from lms_frappe_app.www.artifacts import download
 
-		from pypdf import PdfReader
-
 		# `src=…` в ответе — текст: печать PDF не подставляет в него адрес сайта.
 		self.записать("agreements", rows=[{"topic": "Ретро", "decision": "src=main.py"}])
 		download(self.курс, "agreements_log", format="pdf")
@@ -313,6 +312,30 @@ class IntegrationTestArtifactAPI(IntegrationTestCase):
 			(отказ.exception.код, отказ.exception.подробности["formats"]),
 			(codes.НЕИЗВЕСТНЫЙ_ФОРМАТ, ["md", "xlsx", "pdf"]),
 		)
+
+	def test_выгрузка_pdf_под_пределом_частоты(self):
+		"""PDF держит воркер, пока печатается: сверх предела — 429, а markdown
+		предел не тратит (learning-services#949). Счёт на ученика и окно —
+		`test_write_limits`."""
+		from lms_frappe_app.agent_learning import write_limits
+		from lms_frappe_app.tests.test_consent import запрос
+		from lms_frappe_app.www.artifacts import download
+
+		настройка = write_limits.настройка
+
+		def один_pdf(поле, запасное=None):
+			return 1 if поле == "document_pdf_per_minute" else настройка(поле, запасное)
+
+		with (
+			запрос("/api/method/lms_frappe_app.www.artifacts.download", "GET"),
+			patch.object(write_limits, "настройка", один_pdf),
+		):
+			download(self.курс, "agreements_log", format="pdf")
+			download(self.курс, "agreements_log", format="md")
+			with self.assertRaises(frappe.RateLimitExceededError):
+				download(self.курс, "agreements_log", format="pdf")
+			download(self.курс, "agreements_log", format="md")
+			self.assertEqual(frappe.response["filename"], "agreements_log.md")
 
 	def test_лист_документа(self):
 		"""`preview` отдаёт лист строкой — с теми же правами, что выгрузка."""

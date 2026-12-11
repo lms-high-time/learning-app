@@ -271,9 +271,13 @@ jobs:
       # печатает лист им (`frappe.utils.pdf.get_pdf`), а `bench init` ставит
       # только обёртку pdfkit — без программы тест PDF падает, не дойдя до
       # проверки файла (learning-services#949).
+      # Сумма sha256 — файла, скачанного при заведении шага: релиз wkhtmltopdf
+      # своих сумм не публикует, а подменённый пакет ставился бы с `sudo`.
       - name: Установить wkhtmltopdf
         run: |
           wget -q -O /tmp/wkhtmltox.deb https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6.1-2/wkhtmltox_0.12.6.1-2.jammy_amd64.deb
+          echo "ee88d74834bdec650f7432c7d3ef1c981e42ae7a762a75a01f7f5da59abc18d5  /tmp/wkhtmltox.deb" | sha256sum -c -
+          sudo apt-get update -qq
           sudo apt-get install -y -qq /tmp/wkhtmltox.deb
 
       # Раскладка модулей по частям и почему не `run-parallel-tests` —

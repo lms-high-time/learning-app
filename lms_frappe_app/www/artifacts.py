@@ -20,6 +20,7 @@ import frappe
 from frappe import _
 
 from lms_frappe_app.agent_learning import spaces as пространства
+from lms_frappe_app.agent_learning import write_limits as пределы
 from lms_frappe_app.agent_learning.artifacts.codes import НЕИЗВЕСТНЫЙ_ФОРМАТ
 from lms_frappe_app.agent_learning.artifacts.document import выгрузка, лист
 from lms_frappe_app.agent_learning.errors import Отказ
@@ -46,6 +47,9 @@ def download(course: str, artifact: str, format: str = "md", space: str | None =
 	student._требовать_доступ_к_курсу(пользователь, course)
 	if format not in ФОРМАТЫ:
 		raise Отказ(НЕИЗВЕСТНЫЙ_ФОРМАТ, _("There's no such format"), format=format, formats=list(ФОРМАТЫ))
+	if format == "pdf":
+		# Только PDF: его печатает wkhtmltopdf, занимая воркер; markdown и книга дешёвые.
+		пределы.учесть("выгрузка", "lms_frappe_app.www.artifacts.download:pdf")
 	пространство = пространства.пространство_курса(пользователь, course, space)
 	frappe.response["filename"], frappe.response["filecontent"] = выгрузка(
 		пользователь, course, пространство, artifact, format
