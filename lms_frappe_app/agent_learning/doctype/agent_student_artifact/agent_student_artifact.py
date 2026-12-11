@@ -22,16 +22,37 @@ class AgentStudentArtifact(Document):
 	здесь и не показывается; вернётся в схему — вернутся и данные.
 	"""
 
+	#: Поля, которые сохранение документа не пишет: их ставит только
+	#: `frappe.db.set_value` (`artifacts.write`, `artifacts.document`).
+	ПОЛЯ_МИМО_СОХРАНЕНИЯ = ("agent_cells", "seen_at")
+
 	def validate(self):
 		self.artifact = нормализовать_ключ(self.artifact)
 		if not self.artifact:
 			frappe.throw(frappe._("Ключ артефакта обязателен"), frappe.ValidationError)
+		# Что записал агент и когда ученик это просмотрел, сохранение берёт из
+		# базы, а не из документа в памяти. `Why:` `seen_at` пишется без
+		# `modified`, и документ, прочитанный до просмотра (форма Desk), прошёл
+		# бы проверку свежести и вернул бы прежние отметки — и записал бы их в
+		# журнал `Version`, который видят все читатели документа
+		# (learning-services#953). `_doc_before_save` Frappe читает из базы
+		# под блокировкой строки перед `validate`, лишнего запроса нет.
+		if прежний := self.get_doc_before_save():
+			for поле in self.ПОЛЯ_МИМО_СОХРАНЕНИЯ:
+				self.set(поле, прежний.get(поле))
 
 	def on_update(self):
 		# Открытая страница документа перечитывает его сама, когда в него
 		# пишет агент — из чата или по MCP (learning-services#348). Событие —
 		# только ученику и только после коммита: страница, получившая его
 		# раньше, прочла бы старые данные.
+		#
+		# `source` — кто записал: `agent` — агент по OAuth-токену ученика,
+		# `site` — любая другая запись (страница, Desk). Ставит его запись
+		# документа (`artifacts.write.записать_блок`) флагом
+		# `artifact_source`. `Why:` без него страница угадывала автора и
+		# показывала «Агент дописал» на запись того же ученика из другой
+		# вкладки (learning-services#953).
 		frappe.publish_realtime(
 			event="artifact_updated",
 			user=self.student,
@@ -39,6 +60,7 @@ class AgentStudentArtifact(Document):
 				"course": self.course,
 				"artifact": self.artifact,
 				"organization": self.organization,
+				"source": self.flags.get("artifact_source") or "site",
 			},
 			after_commit=True,
 		)

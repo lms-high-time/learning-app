@@ -75,13 +75,20 @@ def _блоки_схем(схемы: list[str]) -> dict[str, list]:
 
 
 def _действующая_схема(course: str, artifact: str):
-	имя = frappe.db.get_value(
+	return frappe.get_doc("Agent Course Artifact", _действующая_версия(course, artifact)[0])
+
+
+def _действующая_версия(course: str, artifact: str) -> tuple[str, str]:
+	"""Имя и ключ действующей версии схемы документа — одной выборкой, без
+	блоков; нет такого документа у курса — отказ `artifact_not_found`."""
+	запись = frappe.db.get_value(
 		"Agent Course Artifact",
 		{"course": course, "slug": нормализовать_ключ(artifact), "is_active": 1},
+		["name", "slug"],
 	)
-	if not имя:
+	if not запись:
 		raise Отказ(АРТЕФАКТ_НЕ_НАЙДЕН, _("This course has no such document"), artifact=artifact)
-	return frappe.get_doc("Agent Course Artifact", имя)
+	return запись
 
 
 def _блок_схемы(course: str, artifact: str, key: str):
