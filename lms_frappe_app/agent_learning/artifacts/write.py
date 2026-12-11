@@ -92,6 +92,7 @@ def записать_блок(
 	# результат тот же, что после очистки.
 	if документ or not очистка:
 		документ = документ or _новый_документ(ученик, course, схема, пространство)
+		# Автор для события `artifact_updated`: вне запроса (`None`) — тоже `site`.
 		документ.flags.artifact_source = "agent" if агент else "site"
 		документ.data = json.dumps(новые, ensure_ascii=False)
 		документ.schema_version = схема.name

@@ -125,7 +125,17 @@ def _блок(блок, данные: dict) -> dict:
 def _данные_курса(ученик: str, course: str, пространство: str | None) -> dict[str, dict]:
 	"""Данные всех документов ученика по курсу в пространстве — по ключу документа, одним запросом."""
 	return {
-		запись.artifact: data.данные(запись.data)
+		slug: data.данные(запись.data) for slug, запись in _записи_курса(ученик, course, пространство).items()
+	}
+
+
+def _записи_курса(
+	ученик: str, course: str, пространство: str | None, новое: bool = False
+) -> dict[str, frappe._dict]:
+	"""Документы ученика по курсу в пространстве — по ключу документа, одним
+	запросом; с `новое` — ещё отметки агента для `new_since_visit` (`_новое`)."""
+	return {
+		запись.artifact: запись
 		for запись in frappe.get_all(
 			"Agent Student Artifact",
 			filters={
@@ -133,7 +143,7 @@ def _данные_курса(ученик: str, course: str, пространс�
 				"course": course,
 				"organization": пространство or ("is", "not set"),
 			},
-			fields=["artifact", "data"],
+			fields=["artifact", "data", *(("agent_cells", "seen_at") if новое else ())],
 		)
 	}
 
@@ -252,7 +262,7 @@ def отметить_просмотренным(
 	показала бы «Агент дописал» на собственный просмотр.
 	"""
 	_, ключ = _действующая_версия(course, artifact)
-	запись = frappe.db.get_value(
+	имя = frappe.db.get_value(
 		"Agent Student Artifact",
 		{
 			"student": ученик,
@@ -260,12 +270,18 @@ def отметить_просмотренным(
 			"artifact": ключ,
 			"organization": пространство or ("is", "not set"),
 		},
-		["name", "agent_cells", "seen_at"],
-		as_dict=True,
-		# Та же блокировка, что у записи (`_экземпляр(для_записи=True)`): иначе
-		# отметка агента, записанная между чтением и записью просмотра,
-		# пропала бы вместе с подрезкой.
-		for_update=True,
+	)
+	# Блокировка — по ключу найденной строки, как у записи
+	# (`_экземпляр(для_записи=True)`): иначе отметка агента, записанная между
+	# чтением и записью просмотра, пропала бы вместе с подрезкой. `Why:` не
+	# выборкой по условию: та блокировала бы по вторичному индексу документы
+	# ученика во всех пространствах, а без документа — промежуток индекса.
+	запись = (
+		frappe.db.get_value(
+			"Agent Student Artifact", имя, ["name", "agent_cells", "seen_at"], as_dict=True, for_update=True
+		)
+		if имя
+		else None
 	)
 	if not запись:
 		return ключ, None

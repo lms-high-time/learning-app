@@ -6,7 +6,7 @@
 Что запись меняет в отметках и что видит страница, проверяет без базы
 `agent_learning/artifacts/test_tables.py` (`TestИзменённыеКлетки`,
 `TestНовоеОтАгента`); здесь — проводка: кого сервер считает агентом, отметки
-у записи, `new_since_visit` у `artifact` и `get_my_progress`, `artifact_seen`
+у записи, `new_since_visit` у `artifact`, `get_my_progress` и `course_map`, `artifact_seen`
 и автор в событии `artifact_updated`.
 
 Запрос собирается настоящей проверкой входа Frappe (`frappe.auth.validate_auth`)
@@ -15,6 +15,8 @@
 """
 
 import json
+from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import frappe
@@ -23,9 +25,19 @@ from frappe.model.document import Document
 from frappe.tests import IntegrationTestCase
 from frappe.utils import add_to_date, now_datetime, set_request
 
-from lms_frappe_app.api import student
+from lms_frappe_app.api import public, student
 from lms_frappe_app.api.student import ПРОСМОТР_НА_САЙТЕ
-from lms_frappe_app.tests.sample_data import зачислить, раздел, создать_урок, создать_ученика, схема_документа
+from lms_frappe_app.api.test_spaces import назначить
+from lms_frappe_app.tests.sample_data import (
+	добавить_в_организацию,
+	зачислить,
+	раздел,
+	создать_менеджера,
+	создать_организацию,
+	создать_урок,
+	создать_ученика,
+	схема_документа,
+)
 
 ЖУРНАЛ = раздел("agreements", "Договорённости", "many", ["topic", "decision", "owner"])
 ПРАВИЛА = раздел("how_we_decide", "Как мы решаем", "one", ["method"])
@@ -36,6 +48,7 @@ class IntegrationTestArtifactNews(IntegrationTestCase):
 	def setUp(self):
 		self.addCleanup(frappe.set_user, "Administrator")
 		self.addCleanup(setattr, frappe.local, "request", getattr(frappe.local, "request", None))
+		self.addCleanup(setattr, frappe.local, "login_manager", getattr(frappe.local, "login_manager", None))
 		суффикс = frappe.generate_hash(length=6)
 		self.ученик = создать_ученика(f"news-{суффикс}@example.com")
 		self.курс = зачислить(self.ученик, создать_урок(f"Урок {суффикс}"))
@@ -76,6 +89,17 @@ class IntegrationTestArtifactNews(IntegrationTestCase):
 			.name
 		)
 
+	def _ключ_api(self) -> str:
+		"""Ключ API ученика — `key:secret` для заголовка `Authorization: token`."""
+		прежний = frappe.session.user
+		frappe.set_user("Administrator")
+		пользователь = frappe.get_doc("User", self.ученик)
+		пользователь.api_key = frappe.generate_hash(length=15)
+		пользователь.api_secret = frappe.generate_hash(length=15)
+		пользователь.save(ignore_permissions=True)
+		frappe.set_user(прежний)
+		return f"{пользователь.api_key}:{пользователь.get_password('api_secret')}"
+
 	# --- запросы ---
 
 	def запрос(self, заголовок: str | None = None) -> None:
@@ -87,6 +111,18 @@ class IntegrationTestArtifactNews(IntegrationTestCase):
 			path="/api/method/x", method="POST", headers={"Authorization": заголовок} if заголовок else {}
 		)
 		validate_auth()
+
+	def по_ключу(self, ключ: str) -> None:
+		"""Запрос без сессии с ключом API ученика: `Authorization: token key:secret`.
+
+		`Why:` Frappe ставит пользователя по ключу, только если сессии нет
+		(`login_manager.user` — гость); с кукой запрос остался бы её сессией.
+		"""
+		frappe.set_user("Guest")
+		set_request(path="/api/method/x", method="POST", headers={"Authorization": f"token {ключ}"})
+		frappe.local.login_manager = SimpleNamespace(user="Guest")
+		validate_auth()
+		self.assertEqual(frappe.session.user, self.ученик)
 
 	def агентом(self) -> None:
 		self.запрос(f"Bearer {self.токен}")
@@ -121,16 +157,20 @@ class IntegrationTestArtifactNews(IntegrationTestCase):
 
 	def test_агент_только_по_живому_токену(self):
 		"""Отметку и `source: agent` ставит только запись по токену, поднявшему
-		сессию: кука с мусорным или отозванным токеном — сайт, вне запроса
-		отметок нет. `new_since_visit` агенту не отдаётся."""
+		сессию: кука с мусорным или отозванным токеном и ключ API — сайт, вне
+		запроса отметок нет. `new_since_visit` агенту не отдаётся ни у
+		`artifact`, ни у `get_my_progress`, ни у `course_map`."""
 		отозванный = self._токен()
 		frappe.db.set_value("OAuth Bearer Token", отозванный, "status", "Revoked")
+		ключ = self._ключ_api()
 		for что, войти, агент in (
 			("живой токен", self.агентом, True),
 			("кука и мусорный Bearer", lambda: self.запрос("Bearer x"), False),
 			("кука и отозванный токен", lambda: self.запрос(f"Bearer {отозванный}"), False),
 			("кука без заголовка", self.сайтом, False),
 			("вне запроса", self.вне_запроса, False),
+			# Ключ API тоже ставит `sid` пользователем, но схемой `token`.
+			("ключ API", lambda: self.по_ключу(ключ), False),
 		):
 			with self.subTest(что):
 				войти()
@@ -142,6 +182,10 @@ class IntegrationTestArtifactNews(IntegrationTestCase):
 				документ, перечень = self.документ(), self.перечень()
 				self.assertEqual("new_since_visit" in документ, not агент)
 				self.assertEqual("new_since_visit" in перечень, not агент)
+				курс = next(к for к in student.get_my_progress()["data"]["courses"] if к["id"] == self.курс)
+				self.assertEqual("new_since_visit" in курс["documents"][0], not агент)
+				[карточка] = public.course_map(self.курс)["data"]["documents"]
+				self.assertEqual("new_since_visit" in карточка, not агент)
 
 	def test_сайт_удаление_и_очистка_снимают_отметки(self):
 		self.агентом()
@@ -230,6 +274,9 @@ class IntegrationTestArtifactNews(IntegrationTestCase):
 		self.assertEqual(self.перечень()["new_since_visit"], 3)
 		курс = next(к for к in student.get_my_progress()["data"]["courses"] if к["id"] == self.курс)
 		self.assertEqual(курс["documents"], [self.перечень()])
+		# Карточка документа на странице курса — то же число (learning-services#953).
+		[карточка] = public.course_map(self.курс)["data"]["documents"]
+		self.assertEqual(карточка["new_since_visit"], 3)
 
 		до = self.документ()
 		with patch("frappe.publish_realtime") as publish:
@@ -266,6 +313,17 @@ class IntegrationTestArtifactNews(IntegrationTestCase):
 		# Более старый показанный документ время просмотра назад не двигает.
 		старый = student.artifact_seen(self.курс, ДОКУМЕНТ, modified=до["modified"])
 		self.assertEqual(старый["data"]["seen_at"], показан["modified"], старый)
+		# `modified` из будущего обрезается до «сейчас»: записанное агентом
+		# после этого остаётся новым.
+		завтра = add_to_date(now_datetime(), days=1).isoformat()
+		будущее = student.artifact_seen(self.курс, ДОКУМЕНТ, modified=завтра)["data"]["seen_at"]
+		self.assertLessEqual(datetime.fromisoformat(будущее).replace(tzinfo=None), now_datetime())
+		self.агентом()
+		self.записать("agreements", rows=[{"id": "A1", "topic": "Итог"}])
+		self.сайтом()
+		self.assertEqual(
+			self.документ()["new_since_visit"], [{"block": "agreements", "row": "A1", "column": "topic"}]
+		)
 
 	def test_просмотр_только_сайтом_и_со_своим_курсом(self):
 		with self.subTest("документа ещё нет — ничего не заводится"):
@@ -277,6 +335,7 @@ class IntegrationTestArtifactNews(IntegrationTestCase):
 		for что, войти, параметры, код in (
 			("по токену агента", self.агентом, {}, ПРОСМОТР_НА_САЙТЕ),
 			("с мусорным заголовком", lambda: self.запрос("Bearer x"), {}, ПРОСМОТР_НА_САЙТЕ),
+			("под «Войти как»", self.за_ученика, {}, ПРОСМОТР_НА_САЙТЕ),
 			("нет такого документа", self.сайтом, {"artifact": "nope"}, "artifact_not_found"),
 			("показанное не время", self.сайтом, {"modified": "вчера"}, "artifact_invalid_value"),
 			("чужой курс", self.сайтом, {"course": чужой}, "not_enrolled"),
@@ -286,9 +345,75 @@ class IntegrationTestArtifactNews(IntegrationTestCase):
 				ответ = student.artifact_seen(**{"course": self.курс, "artifact": ДОКУМЕНТ, **параметры})
 				self.assertEqual(ответ.get("error", {}).get("code"), код, ответ)
 
+	def за_ученика(self) -> None:
+		"""Сессия сайта, в которую администратор вошёл «от имени» ученика."""
+		self.сайтом()
+		frappe.local.session.data["impersonated_by"] = "Administrator"
+
 	def _чужой_курс(self) -> str:
 		frappe.set_user("Administrator")
 		другой = создать_ученика(f"news-other-{frappe.generate_hash(length=6)}@example.com")
 		курс = зачислить(другой, создать_урок(f"Чужой урок {frappe.generate_hash(length=6)}"))
 		frappe.set_user(self.ученик)
 		return курс
+
+
+class IntegrationTestArtifactNewsRawREST(IntegrationTestCase):
+	"""Руководитель читает документ пространства прямым чтением, но не видит,
+	что в нём писал агент и когда ученик это просмотрел (learning-services#953)."""
+
+	def test_руководитель_не_видит_и_не_фильтрует_отметки(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		суффикс = frappe.generate_hash(length=6)
+		компания = создать_организацию(f"Новое {суффикс}")
+		ученик = создать_ученика(f"news-raw-{суффикс}@example.com")
+		добавить_в_организацию(ученик, компания)
+		руководитель = создать_менеджера(f"news-raw-m-{суффикс}@example.com", компания)
+		курс = зачислить(ученик, создать_урок(f"Урок {суффикс}"))
+		схема_документа(курс, ДОКУМЕНТ, "Журнал договорённостей", [ЖУРНАЛ, ПРАВИЛА])
+		назначить(компания, курс)
+		frappe.set_user(ученик)
+		ответ = student.update_artifact(
+			курс, ДОКУМЕНТ, "agreements", rows=[{"topic": "Ретро"}], space=компания
+		)
+		self.assertTrue(ответ["ok"], ответ)
+		имя = frappe.db.get_value("Agent Student Artifact", {"student": ученик, "organization": компания})
+		frappe.set_user("Administrator")
+		frappe.db.set_value(
+			"Agent Student Artifact",
+			имя,
+			{
+				"agent_cells": json.dumps({"agreements|A1|topic": "2026-12-01T10:00:00"}),
+				"seen_at": now_datetime(),
+			},
+			update_modified=False,
+		)
+
+		frappe.set_user(руководитель)
+		запись = frappe.client.get("Agent Student Artifact", имя)
+		self.assertIn("data", запись, "документ пространства руководитель читает")
+		self.assertEqual((запись.get("agent_cells"), запись.get("seen_at")), (None, None))
+		# Список либо отказывает в полях уровня 1, либо отдаёт их пустыми.
+		try:
+			строки = frappe.client.get_list(
+				"Agent Student Artifact", fields=["name", "agent_cells", "seen_at"], filters={"name": имя}
+			)
+		except frappe.PermissionError:
+			строки = None
+		if строки is not None:
+			self.assertEqual([(с.get("agent_cells"), с.get("seen_at")) for с in строки], [(None, None)])
+
+		def найти(поле: str, условие: list):
+			try:
+				return frappe.client.get_list("Agent Student Artifact", filters={поле: условие, "name": имя})
+			except frappe.PermissionError:
+				return "отказ"
+
+		# Фильтр по полю уровня 1 не отвечает на вопрос: противоположные условия
+		# дают один и тот же ответ (отказ или фильтр без действия).
+		for поле, да, нет in (
+			("seen_at", ["is", "set"], ["is", "not set"]),
+			("agent_cells", ["like", "%agreements%"], ["not like", "%agreements%"]),
+		):
+			with self.subTest(поле):
+				self.assertEqual(найти(поле, да), найти(поле, нет))

@@ -41,6 +41,7 @@ from lms_frappe_app.agent_learning.artifacts.document import (
 	отметить_просмотренным,
 )
 from lms_frappe_app.agent_learning.artifacts.codes import НЕВЕРНОЕ_ЗНАЧЕНИЕ
+from lms_frappe_app.agent_learning.consent import от_имени
 from lms_frappe_app.agent_learning.artifacts.write import записать_блок
 # Функцией, а не модулем: параметр `files` в `submit_homework` затеняет имя.
 from lms_frappe_app.agent_learning.uploads import из_base64
@@ -1324,12 +1325,13 @@ def artifact_seen(course: str, artifact: str, space: str | None = None, modified
 	`modified` — `modified` документа, который показала страница: записанное
 	агентом после него остаётся новым.
 
-	Только сессией сайта: с заголовком `Authorization` — отказ. `Why:`
-	просмотр — действие ученика на странице; агент, отметив его сам, спрятал
-	бы от ученика то, что дописал.
+	Только сессией сайта самого ученика: с заголовком `Authorization` или под
+	«Войти как» — отказ, как у согласия (`api.consent`). `Why:` просмотр —
+	действие ученика на странице; агент или вошедший за ученика, отметив его,
+	спрятали бы от ученика то, что дописал агент.
 	"""
 	ученик = текущий_пользователь()
-	if frappe.request and frappe.get_request_header("Authorization"):
+	if (frappe.request and frappe.get_request_header("Authorization")) or от_имени():
 		raise Отказ(
 			ПРОСМОТР_НА_САЙТЕ, _("Only the learner can mark a document as seen, on the document page")
 		)
