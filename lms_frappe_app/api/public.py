@@ -19,9 +19,13 @@ from lms_frappe_app.agent_learning import announcements, permissions, testers
 from lms_frappe_app.agent_learning import course_translations as переводы_курса
 from lms_frappe_app.agent_learning import programs as программы
 from lms_frappe_app.agent_learning import spaces as пространства
-from lms_frappe_app.agent_learning.artifacts import data
+from lms_frappe_app.agent_learning.artifacts import data, fill, schema
 from lms_frappe_app.agent_learning.artifacts.course import _схемы_курса
-from lms_frappe_app.agent_learning.artifacts.document import _данные_курса, _заполненность, кратко
+from lms_frappe_app.agent_learning.artifacts.document import (
+	_данные_курса,
+	кратко,
+	сводка_разделов,
+)
 from lms_frappe_app.agent_learning.catalog import read as каталог
 from lms_frappe_app.agent_learning.competencies import evidence
 from lms_frappe_app.agent_learning.competencies import views as представления
@@ -485,18 +489,17 @@ def _документы_курса(
 	for схема in схемы:
 		документ = {"artifact": схема.slug, "title": схема.title}
 		свои = (данные.get(схема.slug) or data.данные(None)) if ученик else None
-		if ученик:
-			документ.update(_заполненность(схема, свои))
 		# Разделы документа — что именно в нём окажется (learning-services#856): ключ и
-		# название по порядку схемы, зачисленному — ещё заполненность, как у блока урока.
-		документ["blocks"] = [
-			{
-				"key": раздел["key"],
-				"title": раздел["title"],
-				**({"filled": раздел["filled"]} if "filled" in раздел else {}),
-			}
-			for раздел in (кратко(схема, блок, свои) for блок in схема.blocks)
-		]
+		# название по порядку схемы; зачисленному — ещё заполненность, как у блока урока,
+		# и состояние раздела, как в перечне документов (`fill.состояние`, learning-services#953).
+		if ученик:
+			сводка = сводка_разделов(схема, свои)
+			сводка["blocks"] = [{**р, "filled": р["state"] == fill.ГОТОВ} for р in сводка["blocks"]]
+			документ.update(сводка)
+		else:
+			документ["blocks"] = [
+				{"key": р["key"], "title": р["title"]} for р in map(schema.раздел, схема.blocks)
+			]
 		документы.append(документ)
 		for блок in схема.blocks:
 			if блок.lesson:
