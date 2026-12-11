@@ -365,6 +365,11 @@ doc_events = {
 		"before_insert": "lms_frappe_app.agent_learning.write_limits.проверить_файл",
 		"validate": "lms_frappe_app.agent_learning.write_limits.закрепить_размер",
 	},
+	# Имя программы стоит в адресе её страницы: латиница с кодом, а не название
+	# (learning-services#948).
+	"LMS Program": {
+		"autoname": "lms_frappe_app.agent_learning.program_names.назвать",
+	},
 	# Ключ курса, действующий релиз и порядок глав курса из релиза ставит только
 	# публикация релиза (learning-services#500, #512).
 	"LMS Course": {
