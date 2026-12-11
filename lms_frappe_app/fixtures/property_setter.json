@@ -1,0 +1,22 @@
+[
+ {
+  "doctype": "Property Setter",
+  "name": "LMS Program-main-autoname",
+  "doc_type": "LMS Program",
+  "doctype_or_field": "DocType",
+  "property": "autoname",
+  "property_type": "Data",
+  "value": "hash",
+  "module": "Agent Learning"
+ },
+ {
+  "doctype": "Property Setter",
+  "name": "LMS Program-main-naming_rule",
+  "doc_type": "LMS Program",
+  "doctype_or_field": "DocType",
+  "property": "naming_rule",
+  "property_type": "Data",
+  "value": "Random",
+  "module": "Agent Learning"
+ }
+]
