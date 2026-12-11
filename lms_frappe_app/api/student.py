@@ -1078,14 +1078,20 @@ def forget(key: str, course: str | None = None) -> dict:
 	прежние тексты остались бы навсегда. Поэтому метод зовёт её сам, сразу, а
 	задача из очереди потом ничего не находит.
 	"""
-	имя = frappe.db.exists(
-		"Agent Student Note",
-		{
-			"student": текущий_пользователь(),
-			"course": course or "",
-			"note_key": html_text.очищенный((key or "").strip().lower()),
-		},
-	)
+	ключ = html_text.очищенный((key or "").strip().lower())
+	условие = {"student": текущий_пользователь(), "note_key": ключ}
+	имя = frappe.db.exists("Agent Student Note", {**условие, "course": course or ""})
+	if not имя and course and frappe.db.exists("Agent Student Note", {**условие, "course": ""}):
+		# Факт живёт без курса, а агент в уроке передаёт `course` и для него. Стирать факт
+		# вместо заметки курса нельзя: повтор вызова после потерянного ответа стёр бы уже
+		# другую заметку с тем же ключом. Отказ только сообщает о факте: стирать ли его,
+		# решает агент по просьбе ученика.
+		raise Отказ(
+			ЗАМЕТКА_НЕ_НАЙДЕНА,
+			_("There's no such note in this course: there is a fact with this key"),
+			key=key,
+			fact=True,
+		)
 	if not имя:
 		raise Отказ(ЗАМЕТКА_НЕ_НАЙДЕНА, _("There's no such note"), key=key)
 	frappe.delete_doc("Agent Student Note", имя, ignore_permissions=True, delete_permanently=True)
