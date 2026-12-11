@@ -227,6 +227,14 @@ fixtures = [
 			]
 		],
 	},
+	# Имя программы стоит в адресе её страницы. Learning называет программу
+	# названием (`autoname: field:title`) и при каждом сохранении переписывает
+	# название именем, поэтому правило снимается: имя даёт хук `autoname`
+	# (`program_names`), латиницей с кодом (learning-services#948).
+	{
+		"dt": "Property Setter",
+		"filters": [["name", "in", ["LMS Program-main-autoname", "LMS Program-main-naming_rule"]]],
+	},
 ]
 
 # Фоновые задачи
@@ -365,8 +373,8 @@ doc_events = {
 		"before_insert": "lms_frappe_app.agent_learning.write_limits.проверить_файл",
 		"validate": "lms_frappe_app.agent_learning.write_limits.закрепить_размер",
 	},
-	# Имя программы стоит в адресе её страницы: латиница с кодом, а не название
-	# (learning-services#948).
+	# Имя программы стоит в адресе её страницы: латиница с кодом, а не название;
+	# правило Learning `field:title` снято фикстурой (learning-services#948).
 	"LMS Program": {
 		"autoname": "lms_frappe_app.agent_learning.program_names.назвать",
 	},

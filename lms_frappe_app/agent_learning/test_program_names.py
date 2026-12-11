@@ -53,6 +53,17 @@ class ТестИмениПрограммы(IntegrationTestCase):
 		self.assertRegex(программа.name, ФОРМА)
 		self.assertTrue(программа.name.startswith("svoya-komanda-"))
 		self.assertEqual(программа.title, "Своя команда: нанять, ввести в работу, оценить")
+		# С правилом Learning `field:title` сохранение переписало бы название именем.
+		программа.reload()
+		программа.description = "Описание"
+		программа.save(ignore_permissions=True)
+		self.assertEqual(
+			frappe.db.get_value("LMS Program", программа.name, "title"),
+			"Своя команда: нанять, ввести в работу, оценить",
+		)
+
+	def test_правило_learning_снято(self):
+		self.assertEqual(frappe.get_meta("LMS Program").autoname, "hash")
 
 	def test_похожие_названия_не_занимают_имя_друг_у_друга(self):
 		первая = self.новая("Своя команда: нанять")
