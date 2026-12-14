@@ -190,7 +190,7 @@ def _имя_листа(название: str, занятые: set[str], язык
 #: Правило `.print-format` он читает в параметры wkhtmltopdf последним
 #: (`frappe.utils.pdf.get_print_format_styles`); элементов с этим классом в
 #: листе нет, браузеру правило ничего не меняет.
-ПОЛЯ_СВЕРХУ, ПОЛЯ_СБОКУ = "20mm", "18mm"
+ПОЛЯ_СВЕРХУ, ПОЛЯ_СБОКУ = "20mm", "26mm"
 #: Параметры wkhtmltopdf. `Why:` без размера Frappe взял бы его из Print
 #: Settings сайта, а лист — A4.
 ПАРАМЕТРЫ_PDF = {"page-size": "A4"}
@@ -255,40 +255,70 @@ def шрифты_pdf() -> str:
 #: PDF. Начертания шрифта — 400 и 600: у всего полужирного вес 600, иначе
 #: браузер дорисовал бы жирный сам. Пометка «Черновик» — в одну строку: wkhtmltopdf
 #: мерит ширину строчного блока чуть уже, чем рисует Literata, и переносил её.
+#:
+#: Колонка текста — 158 мм (A4 без полей `ПОЛЯ_СБОКУ`). Текст — 11,25/17,25 pt,
+#: подпись — 9,75/13,5 pt, от подписи до ответа — 2,25 pt. `Why:` wkhtmltopdf
+#: округляет кегль и интерлиньяж до целых пикселей (0,75 pt): 11,5/17 pt он
+#: рисовал 11,25/16,5, 10 pt — 9,75. Кегль и интерлиньяж текста и подписи
+#: кратны пикселю — на экране и в PDF они одни и те же.
+#: Подпись (`dt`) и заголовки над первым длинным ответом (`.lead .heads`) —
+#: строчные блоки нулевой ширины в начале первой строки ответа, разметку и
+#: причину описывает `_пары`. Их `:after` — пустая строка с кеглем и интерлиньяжем
+#: текста: по ней блок встаёт на базовую линию ответа, а над ней остаётся
+#: подпись. `padding-top` у `:after` заголовков — высота подписи (13,5 pt) и
+#: отступ до ответа (2,25 pt): подпись ложится между заголовком и ответом.
+#: Отступ до заголовка раздела — у `section`, до заголовка записи — у обёртки
+#: `group`: заголовки внутри строчного блока не делят отступ с соседями. На
+#: узком экране страниц нет, и `lead` — обычные блоки: подпись в нём там
+#: переносится, а не вылезает за край.
 СТИЛЬ_ЛИСТА = f"""
 @page {{ size: A4; margin: {ПОЛЯ_СВЕРХУ} {ПОЛЯ_СБОКУ}; }}
 .print-format {{ margin-top: {ПОЛЯ_СВЕРХУ}; margin-bottom: {ПОЛЯ_СВЕРХУ}; margin-left: {ПОЛЯ_СБОКУ};
 	margin-right: {ПОЛЯ_СБОКУ}; }}
 html {{ background: #eceef1; }}
 body {{ margin: 0; padding: 32px 16px; color: #1d2026;
-	font: 11pt/1.5 "Literata", "DejaVu Serif", Georgia, serif; }}
+	font: 11.25pt/17.25pt "Literata", "DejaVu Serif", Georgia, serif; }}
 .sheet {{ box-sizing: border-box; width: 210mm; max-width: 100%; min-height: 297mm; margin: 0 auto;
 	padding: {ПОЛЯ_СВЕРХУ} {ПОЛЯ_СБОКУ}; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
 	word-wrap: break-word; overflow-wrap: break-word; }}
 .draft {{ display: inline-block; margin: 0 0 16px; padding: 2px 10px; border: 1px solid #c9a227;
-	border-radius: 3px; background: #fdf6dc; color: #5c470d; font-size: 9pt; white-space: nowrap; }}
+	border-radius: 3px; background: #fdf6dc; color: #5c470d; font-size: 9pt; line-height: 1.5;
+	white-space: nowrap; }}
 h1, h2, h3 {{ font-weight: 600; }}
 h1 {{ margin: 0; font-size: 20pt; line-height: 1.25; }}
-.byline {{ margin: 6px 0 0; color: #5a606b; font-size: 10pt; }}
-h2 {{ margin: 28px 0 10px; padding-bottom: 4px; border-bottom: 1px solid #d5d9df; font-size: 14pt;
-	line-height: 1.3; page-break-after: avoid; }}
-h3 {{ margin: 18px 0 6px; font-size: 11.5pt; line-height: 1.35; white-space: pre-wrap;
-	page-break-after: avoid; }}
+.byline {{ margin: 6px 0 0; color: #5a606b; font-size: 10pt; line-height: 1.4; }}
+.section {{ margin-top: 20pt; }}
+.group {{ margin-top: 16pt; }}
+h2 {{ margin: 0 0 8pt; padding-bottom: 3pt; border-bottom: 1px solid #d5d9df; font-size: 14pt;
+	line-height: 1.3; }}
+h3 {{ margin: 0 0 5pt; font-size: 1em; line-height: 1.35; white-space: pre-wrap; }}
 dl {{ margin: 0; }}
-.pair {{ margin: 0 0 10px; }}
-.keep, .pair, h2, h3 {{ page-break-inside: avoid; }}
-dt {{ color: #5a606b; font-size: 9pt; line-height: 1.4; }}
-dd {{ margin: 0; white-space: pre-wrap; }}
-.summary {{ margin-top: 20px; padding: 12px 16px; border-left: 3px solid #9aa3af; background: #f5f6f8; }}
-.summary h2 {{ margin: 0 0 8px; padding: 0; border: 0; font-size: 11pt; }}
+.pair, .lead {{ margin-bottom: 9pt; }}
+.keep {{ page-break-inside: avoid; }}
+dt, .lead .heads {{ display: inline-block; width: 100%; margin-right: -100%; vertical-align: baseline; }}
+dt {{ color: #5a606b; font-size: 9.75pt; line-height: 13.5pt; font-weight: 600; }}
+dt:after, .lead .heads:after {{ content: "\\00a0"; display: block; font-size: 11.25pt;
+	line-height: 17.25pt; font-weight: 400; }}
+dt:after {{ padding-top: 2.25pt; }}
+.lead .heads:after {{ padding-top: 15.75pt; }}
+.lead dl, .lead .pair {{ display: inline; }}
+.lead dt {{ white-space: nowrap; }}
+dd {{ display: inline; margin: 0; white-space: pre-wrap; }}
+.summary {{ margin-top: 18pt; padding: 12px 16px; border-left: 3px solid #9aa3af; background: #f5f6f8; }}
+.summary h2 {{ padding: 0; border: 0; font-size: 1em; }}
 .summary .pair:last-child {{ margin-bottom: 0; }}
 .empty {{ color: #6b7079; font-style: italic; }}
-.course {{ margin: 36px 0 0; padding-top: 8px; border-top: 1px solid #d5d9df; color: #5a606b;
-	font-size: 9pt; }}
-@media (max-width: 640px) {{
+.course {{ margin: 20pt 0 0; padding-top: 8px; border-top: 1px solid #d5d9df; color: #5a606b;
+	font-size: 9pt; line-height: 1.4; }}
+@media screen and (max-width: 640px) {{
 	html {{ background: #fff; }}
-	body {{ padding: 0; }}
-	.sheet {{ width: auto; min-height: 0; padding: 18px; box-shadow: none; }}
+	body {{ padding: 0; font-size: 16px; line-height: 24px; }}
+	.sheet {{ width: auto; min-height: 0; padding: 18px 16px; box-shadow: none; }}
+	dt:after, .lead .heads:after {{ font-size: 16px; line-height: 24px; }}
+	.lead dl, .lead .pair, .lead .heads {{ display: block; }}
+	.lead .heads {{ width: auto; margin-right: 0; }}
+	.lead .heads:after {{ display: none; }}
+	.lead dt {{ white-space: normal; }}
 }}
 @media print {{
 	html {{ background: #fff; }}
@@ -405,27 +435,58 @@ def _готово(готово: int, всего: int, язык: str | None) -> s
 	return _("{0} of {1} sections ready", lang=язык).format(готово, всего)
 
 
+#: Сколько знаков ответа в строке листа (колонка 158 мм, Literata 11,25 pt) и
+#: до скольких строк ответ не разрывается между страницами — оценка, не замер.
+ЗНАКОВ_В_СТРОКЕ, СТРОК_ЦЕЛИКОМ = 65, 6
+
+
+def _короткий(ответ: str | None) -> bool:
+	"""Помещается ли ответ в `СТРОК_ЦЕЛИКОМ` строк листа: строки абзацев по
+	`ЗНАКОВ_В_СТРОКЕ` знаков, пустой абзац — строка."""
+	if ответ is None:
+		return True
+	строк = sum(max(1, -(-len(абзац) // ЗНАКОВ_В_СТРОКЕ)) for абзац in ответ.split("\n"))
+	return строк <= СТРОК_ЦЕЛИКОМ
+
+
 def _пары(пары: list[tuple[str, str | None]], пусто: str = "", шапка: str = "") -> str:
 	"""Пары «подпись — ответ» разметкой `dl`; ответ `None` — `пусто` тихим
 	текстом. `шапка` — заголовки над парами: они держатся на одной странице с
-	первой парой (`keep`).
+	первым ответом (обёртка `group`).
 
-	`Why:` wkhtmltopdf не знает `page-break-after: avoid`: заголовок раздела
-	оставался внизу страницы, разрезанный пополам, а его ответы уходили на
-	следующую. `page-break-inside: avoid` у обёртки он соблюдает.
+	Подпись (`dt`) — строчный блок нулевой ширины в начале первой строки
+	ответа (`dd` — строчный): строку wkhtmltopdf не разрывает, и подпись
+	уходит на следующую страницу вместе с первой строкой ответа. Короткий
+	ответ (`_короткий`) не разрывается и сам (`keep`). Длинный переносится по
+	строкам: целиком он уезжал на следующую страницу и оставлял внизу
+	предыдущей пустоту.
+
+	Заголовки с коротким первым ответом — обёртка `keep`. С длинным —
+	строчный блок `heads` в той же первой строке, что подпись (`lead`): иначе
+	заголовок держался бы только с подписью, а ответ начинался бы на
+	следующей странице. Подпись в `lead` — в одну строку: место под неё в
+	`heads` — одна строка подписи.
+
+	`Why:` wkhtmltopdf (QtWebKit) не знает `page-break-after: avoid`,
+	`orphans` и `widows`: заголовок и подпись оставались внизу страницы, а
+	ответ уходил на следующую. Соблюдает он `page-break-inside: avoid` у
+	блока и не рвёт строку.
 	"""
-	куски = [
-		f'<div class="pair"><dt>{_html(подпись)}</dt>'
-		+ (f"<dd>{_html(ответ)}</dd>" if ответ is not None else f'<dd class="empty">{_html(пусто)}</dd>')
-		+ "</div>"
-		for подпись, ответ in пары
-	]
+
+	def пара(подпись: str, ответ: str | None) -> str:
+		класс = "pair keep" if _короткий(ответ) else "pair"
+		dd = f"<dd>{_html(ответ)}</dd>" if ответ is not None else f'<dd class="empty">{_html(пусто)}</dd>'
+		return f'<div class="{класс}"><dt>{_html(подпись)}</dt>{dd}</div>'
+
+	куски = [пара(подпись, ответ) for подпись, ответ in пары]
 	if not шапка:
 		return f"<dl>{''.join(куски)}</dl>" if куски else ""
 	if not куски:
-		return f'<div class="keep">{шапка}</div>'
+		return f'<div class="group keep">{шапка}</div>'
 	хвост = f"<dl>{''.join(куски[1:])}</dl>" if len(куски) > 1 else ""
-	return f'<div class="keep">{шапка}<dl>{куски[0]}</dl></div>{хвост}'
+	if _короткий(пары[0][1]):
+		return f'<div class="group keep">{шапка}<dl>{куски[0]}</dl></div>{хвост}'
+	return f'<div class="group lead"><div class="heads">{шапка}</div><dl>{куски[0]}</dl></div>{хвост}'
 
 
 def _ответ(значение) -> str | None:
