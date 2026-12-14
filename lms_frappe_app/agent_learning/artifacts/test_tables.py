@@ -784,6 +784,21 @@ class TestЛист(UnitTestCase):
 			'<dl><div class="pair keep"><dt>Ответственный</dt><dd>Маша</dd></div></dl>',
 			лист,
 		)
+		# Подпись, которая не поместится в строку, — обёртка `keep`: в `lead`
+		# под подпись место в одну строку.
+		длинная = "Подпись " * 8
+		раздел = schema.проверить_раздел(
+			{
+				"key": "notes",
+				"title": "Заметки",
+				"rows": "one",
+				"columns": [{"key": "text", "title": длинная}],
+			}
+		)
+		self.assertIn(
+			f'<div class="group keep"><h2>Заметки</h2><dl><div class="pair"><dt>{длинная.strip()}</dt>',
+			self.лист(data.данные({"fields": {"text": длинный}}), разделы=[раздел]),
+		)
 		# Длинный ответ не первым — пара без `keep`, заголовок — с коротким первым.
 		self.assertIn(
 			'<div class="group keep"><h2>Как мы решаем</h2>'
