@@ -10,6 +10,7 @@
 
 import io
 import json
+import re
 from datetime import datetime
 
 import frappe
@@ -665,6 +666,31 @@ class TestЛист(UnitTestCase):
 		return export.собрать_html(
 			"Журнал", разделы or [self.ЖУРНАЛ_ЛИСТА, ПРАВИЛА], д, **{"язык": "ru", **параметры}
 		)
+
+	def test_шрифт_literata_на_экране_и_в_pdf(self):
+		"""Лист набран Literata: на экране — файлами `woff2` с сайта, в PDF —
+		`woff` внутри страницы (learning-services#960)."""
+		from pathlib import Path
+
+		from frappe.utils import scrub_urls
+
+		д = data.записать(ПРАВИЛА, None, fields={"method": "Согласие"})
+		экран, pdf = self.лист(д), self.лист(д, pdf=True)
+		for лист in (экран, pdf):
+			self.assertIn('"Literata", "DejaVu Serif", Georgia, serif', лист)
+		адреса = re.findall(r"url\('/assets/lms_frappe_app/(fonts/[^']+\.woff2)'\)", экран)
+		self.assertEqual(len(адреса), 6)
+		for адрес in адреса:
+			with self.subTest(адрес):
+				self.assertTrue(Path(frappe.get_app_path("lms_frappe_app", "public", адрес)).is_file())
+		self.assertNotIn("data:", экран)
+
+		self.assertEqual(pdf.count("url(data:font/woff;base64,"), 2)
+		self.assertNotIn("/assets/", pdf)
+		# Печать PDF прогоняет лист через `scrub_urls`: правило шрифта она не трогает.
+		self.assertEqual(scrub_urls(pdf), pdf)
+		# Тело листа — одно и то же.
+		self.assertEqual(экран.split("</style>", 1)[1], pdf.split("</style>", 1)[1])
 
 	def test_короткая_подпись(self):
 		for колонка, подпись in (

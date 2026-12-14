@@ -12,10 +12,14 @@
 
 from __future__ import annotations
 
+import base64
+import functools
 import re
 from datetime import date
 from html import escape
+from pathlib import Path
 
+import frappe
 from frappe import _
 
 from lms_frappe_app import languages
@@ -190,24 +194,80 @@ def _имя_листа(название: str, занятые: set[str], язык
 #: Параметры wkhtmltopdf. `Why:` без размера Frappe взял бы его из Print
 #: Settings сайта, а лист — A4.
 ПАРАМЕТРЫ_PDF = {"page-size": "A4"}
+#: Начертания Literata на листе: текст — 400, подписи и заголовки — 600.
+НАЧЕРТАНИЯ = (400, 600)
+#: Знаки файлов шрифта для экрана — наборы `cyrillic` и `latin` пакета
+#: `@fontsource/literata`, из `latin-ext` — только знак рубля: браузер
+#: скачивает только файл с нужными знаками.
+ЗНАКИ_ШРИФТА = {
+	"cyrillic": "U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116",
+	"latin": "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, "
+	"U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD",
+	"latin-ext": "U+20BD",
+}
+#: Шрифты листа на экране: `woff2` из `public/fonts` по адресу ассетов.
+#: `Why:` предпросмотр — `<iframe srcdoc>` с `allow-same-origin`: его адреса
+#: считаются от страницы платформы, и шрифт приходит с того же сайта и из кэша.
+ШРИФТЫ_ЭКРАНА = "".join(
+	f'@font-face {{ font-family: "Literata"; font-style: normal; font-weight: {вес}; font-display: swap;\n'
+	f"\tsrc: url('/assets/lms_frappe_app/fonts/literata-{набор}-{вес}-normal.woff2') format('woff2');\n"
+	f"\tunicode-range: {знаки}; }}\n"
+	for вес in НАЧЕРТАНИЯ
+	for набор, знаки in ЗНАКИ_ШРИФТА.items()
+)
+
+
+@functools.cache
+def шрифты_pdf() -> str:
+	"""Шрифты листа для PDF: по файлу `woff` на начертание, внутри страницы
+	(`data:`).
+
+	`Why:` wkhtmltopdf — старый QtWebKit: `woff2` он не читает, а
+	`unicode-range` не знает — из двух файлов одного начертания берёт один, и
+	кириллица уходила в запасной шрифт. Поэтому знаки `ЗНАКИ_ШРИФТА` сведены в
+	один файл (`fontTools.merge` над `woff` того же пакета). Путём к файлу шрифт
+	не дать — `get_pdf` включает wkhtmltopdf `disable-local-file-access`, а
+	адресом на сайт — значит ходить за ним по сети при каждой выгрузке.
+
+	`src:` и `url(` — на разных строках. `Why:` `get_pdf` прогоняет HTML через
+	`scrub_urls`, и её регулярка дописывает к `:url(…)` `!important`: правило
+	`src` стало бы неверным, и шрифт бы молча пропал.
+	"""
+	каталог = Path(frappe.get_app_path("lms_frappe_app", "public", "fonts"))
+	правила = []
+	for вес in НАЧЕРТАНИЯ:
+		файл = каталог / f"literata-cyrillic-latin-{вес}-normal.woff"
+		данные = base64.b64encode(файл.read_bytes()).decode()
+		правила.append(
+			f'@font-face {{ font-family: "Literata"; font-style: normal; font-weight: {вес};\n'
+			f"\tsrc:\n\t\turl(data:font/woff;base64,{данные}) format('woff'); }}\n"
+		)
+	return "".join(правила)
+
+
 #: Стили листа — одни для предпросмотра на странице и для PDF (wkhtmltopdf
 #: печатает лист с `print-media-type`, то есть по `@media print`). На экране —
 #: лист шириной A4 с полями, на узком экране — по ширине. `Why:` движок PDF —
 #: старый WebKit: без переменных CSS, grid и `gap`, поэтому стили простые.
 #: Длинная ссылка без пробелов переносится (`word-wrap`), иначе её обрезал бы
-#: край листа. Шрифт — «DejaVu Serif» первым: он есть в образе, где собирается PDF.
+#: край листа. Шрифт — Literata, как на странице документа; «DejaVu Serif» —
+#: запасной, если файл шрифта не загрузится: он есть в образе, где собирается
+#: PDF. Начертания шрифта — 400 и 600: у всего полужирного вес 600, иначе
+#: браузер дорисовал бы жирный сам. Пометка «Черновик» — в одну строку: wkhtmltopdf
+#: мерит ширину строчного блока чуть уже, чем рисует Literata, и переносил её.
 СТИЛЬ_ЛИСТА = f"""
 @page {{ size: A4; margin: {ПОЛЯ_СВЕРХУ} {ПОЛЯ_СБОКУ}; }}
 .print-format {{ margin-top: {ПОЛЯ_СВЕРХУ}; margin-bottom: {ПОЛЯ_СВЕРХУ}; margin-left: {ПОЛЯ_СБОКУ};
 	margin-right: {ПОЛЯ_СБОКУ}; }}
 html {{ background: #eceef1; }}
 body {{ margin: 0; padding: 32px 16px; color: #1d2026;
-	font: 11pt/1.5 "DejaVu Serif", Georgia, "Times New Roman", serif; }}
+	font: 11pt/1.5 "Literata", "DejaVu Serif", Georgia, serif; }}
 .sheet {{ box-sizing: border-box; width: 210mm; max-width: 100%; min-height: 297mm; margin: 0 auto;
 	padding: {ПОЛЯ_СВЕРХУ} {ПОЛЯ_СБОКУ}; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
 	word-wrap: break-word; overflow-wrap: break-word; }}
 .draft {{ display: inline-block; margin: 0 0 16px; padding: 2px 10px; border: 1px solid #c9a227;
-	border-radius: 3px; background: #fdf6dc; color: #5c470d; font-size: 9pt; }}
+	border-radius: 3px; background: #fdf6dc; color: #5c470d; font-size: 9pt; white-space: nowrap; }}
+h1, h2, h3 {{ font-weight: 600; }}
 h1 {{ margin: 0; font-size: 20pt; line-height: 1.25; }}
 .byline {{ margin: 6px 0 0; color: #5a606b; font-size: 10pt; }}
 h2 {{ margin: 28px 0 10px; padding-bottom: 4px; border-bottom: 1px solid #d5d9df; font-size: 14pt;
@@ -280,9 +340,12 @@ def собрать_html(
 	курс: str | None = None,
 	коротко: list[dict] | None = None,
 	язык: str | None = None,
+	pdf: bool = False,
 ) -> str:
 	"""Документ листом — самостоятельная страница HTML: одна и та же для
 	предпросмотра и для PDF, чтобы адресат получил ровно то, что видел ученик.
+	Расходится только то, откуда берётся шрифт: для PDF (`pdf`) он внутри
+	страницы (`шрифты_pdf`), на экране — файлом с сайта (`ШРИФТЫ_ЭКРАНА`).
 
 	Пока готовы не все разделы — пометка «Черновик · Готово N из M разделов».
 	Дальше название, автор и дата, «Коротко» (`коротко` схемы, если задано),
@@ -292,8 +355,8 @@ def собрать_html(
 
 	Всё, что пришло извне, — ответы, названия, подписи, имя автора —
 	экранируется: лист показывают на странице платформы и печатают в PDF, и
-	разметка в ответе осталась бы разметкой. Скриптов и внешних ресурсов в
-	листе нет.
+	разметка в ответе осталась бы разметкой. Скриптов в листе нет, из внешних
+	ресурсов — только файлы шрифта на экране.
 	"""
 	готово, всего = готовность(разделы, д)
 	части = []
@@ -325,7 +388,7 @@ def собрать_html(
 		'<head>\n<meta charset="utf-8">\n'
 		'<meta name="viewport" content="width=device-width, initial-scale=1">\n'
 		f"<title>{_html(название or '')}</title>\n"
-		f"<style>{СТИЛЬ_ЛИСТА}</style>\n"
+		f"<style>{шрифты_pdf() if pdf else ШРИФТЫ_ЭКРАНА}{СТИЛЬ_ЛИСТА}</style>\n"
 		"</head>\n<body>\n"
 		'<article class="sheet">\n' + "\n".join(части) + "\n</article>\n</body>\n</html>\n"
 	)
