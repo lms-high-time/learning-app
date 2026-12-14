@@ -10,14 +10,19 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import frappe
-from frappe.utils import get_system_timezone, getdate
+from frappe.utils import get_system_timezone, getdate, now_datetime
 
-from lms_frappe_app.agent_learning.artifacts import data, export, fill, schema
-from lms_frappe_app.agent_learning.artifacts.course import _действующая_схема, _схемы_курса
+from lms_frappe_app.agent_learning.artifacts import data, export, fill, news, schema
+from lms_frappe_app.agent_learning.artifacts.course import (
+	_действующая_версия,
+	_действующая_схема,
+	_схемы_курса,
+)
 
 
 def _с_поясом(момент: datetime) -> str:
@@ -31,8 +36,14 @@ def _с_поясом(момент: datetime) -> str:
 	return момент.replace(tzinfo=ZoneInfo(get_system_timezone())).isoformat()
 
 
-def _экземпляр(ученик: str, course: str, artifact: str, пространство: str | None):
-	"""Документ ученика по этой схеме в пространстве (`None` — личное), если он уже заполнялся."""
+def _экземпляр(ученик: str, course: str, artifact: str, пространство: str | None, для_записи: bool = False):
+	"""Документ ученика по этой схеме в пространстве (`None` — личное), если он уже заполнялся.
+
+	`для_записи` — читается с блокировкой строки до конца транзакции. `Why:`
+	запись документа сохраняет его целиком, и прочитанные до неё отметки
+	агента и время просмотра (`отметить_просмотренным`) затёрли бы то, что
+	успел записать просмотр между чтением и сохранением.
+	"""
 	имя = frappe.db.get_value(
 		"Agent Student Artifact",
 		{
@@ -42,7 +53,7 @@ def _экземпляр(ученик: str, course: str, artifact: str, прос�
 			"organization": пространство or ("is", "not set"),
 		},
 	)
-	return frappe.get_doc("Agent Student Artifact", имя) if имя else None
+	return frappe.get_doc("Agent Student Artifact", имя, for_update=для_записи) if имя else None
 
 
 def _данные(экземпляр) -> dict:
@@ -61,6 +72,16 @@ def _заполненность(схема, данные: dict | None = None) ->
 		"blocks_total": len(схема.blocks),
 		"blocks_filled": sum(1 for блок in схема.blocks if _блок_заполнен(блок, данные)),
 	}
+
+
+def состояния_разделов(схема, данные: dict | None = None) -> list[dict]:
+	"""Разделы документа по порядку схемы: ключ, название и состояние
+	(`fill.состояние`: `done`, `draft` или `empty`)."""
+	данные = данные or data.данные(None)
+	return [
+		{"key": р["key"], "title": р["title"], "state": fill.состояние(р, данные)}
+		for р in (schema.раздел(блок) for блок in схема.blocks)
+	]
 
 
 def кратко(схема, блок, данные: dict | None = None) -> dict:
@@ -104,7 +125,17 @@ def _блок(блок, данные: dict) -> dict:
 def _данные_курса(ученик: str, course: str, пространство: str | None) -> dict[str, dict]:
 	"""Данные всех документов ученика по курсу в пространстве — по ключу документа, одним запросом."""
 	return {
-		запись.artifact: data.данные(запись.data)
+		slug: data.данные(запись.data) for slug, запись in _записи_курса(ученик, course, пространство).items()
+	}
+
+
+def _записи_курса(
+	ученик: str, course: str, пространство: str | None, новое: bool = False
+) -> dict[str, frappe._dict]:
+	"""Документы ученика по курсу в пространстве — по ключу документа, одним
+	запросом; с `новое` — ещё отметки агента для `new_since_visit` (`_новое`)."""
+	return {
+		запись.artifact: запись
 		for запись in frappe.get_all(
 			"Agent Student Artifact",
 			filters={
@@ -112,41 +143,78 @@ def _данные_курса(ученик: str, course: str, пространс�
 				"course": course,
 				"organization": пространство or ("is", "not set"),
 			},
-			fields=["artifact", "data"],
+			fields=["artifact", "data", *(("agent_cells", "seen_at") if новое else ())],
 		)
 	}
 
 
-def _перечень_артефактов(ученик: str, course: str, пространство: str | None) -> list[dict]:
-	записи = frappe.get_all(
-		"Agent Student Artifact",
-		filters={
-			"student": ученик,
-			"course": course,
-			"organization": пространство or ("is", "not set"),
-		},
-		fields=["artifact", "data", "modified"],
-	)
-	данные = {з.artifact: data.данные(з.data) for з in записи}
-	# Когда документ менялся — тот же `modified`, что у документа целиком;
-	# «Мои документы» показывают его в строке (learning-services#462).
-	изменён = {з.artifact: з.modified for з in записи}
-	return [
-		{
+def _перечень_артефактов(
+	ученик: str, course: str, пространство: str | None, новое: bool = False
+) -> list[dict]:
+	"""Документы курса ученика: заполненность и состояние разделов; с
+	`новое` — ещё `new_since_visit`, сколько ответов агент записал после
+	просмотра на сайте (`news.новое`). Отметки читаются той же выборкой."""
+	записи = {
+		з.artifact: з
+		for з in frappe.get_all(
+			"Agent Student Artifact",
+			filters={
+				"student": ученик,
+				"course": course,
+				"organization": пространство or ("is", "not set"),
+			},
+			fields=["artifact", "data", "modified", *(("agent_cells", "seen_at") if новое else ())],
+		)
+	}
+	итог = []
+	for схема in _схемы_курса(course):
+		запись = записи.get(схема.slug)
+		данные = data.данные(запись.data if запись else None)
+		документ = {
 			"artifact": схема.slug,
 			"title": схема.title,
 			"purpose": схема.purpose or None,
-			"modified": _с_поясом(изменён[схема.slug]) if схема.slug in изменён else None,
-			**_заполненность(схема, данные.get(схема.slug)),
+			# Когда документ менялся — тот же `modified`, что у документа
+			# целиком; «Мои документы» показывают его в строке
+			# (learning-services#462).
+			"modified": _с_поясом(запись.modified) if запись else None,
+			**сводка_разделов(схема, данные),
 		}
-		for схема in _схемы_курса(course)
-	]
+		if новое:
+			документ["new_since_visit"] = len(_новое(схема, данные, запись)) if запись else 0
+		итог.append(документ)
+	return итог
 
 
-def _артефакт_целиком(ученик: str, course: str, пространство: str | None, artifact: str) -> dict:
-	"""Документ с блоками в порядке схемы и «Коротко» (`summary`, если задано).
-	Блок или колонка, убранные из схемы, не показываются, но данные остаются в
-	базе — вернутся вместе с ними."""
+def _новое(схема, данные: dict, запись) -> list[dict]:
+	"""Что агент записал в документ после просмотра на сайте (`news.новое`)."""
+	return news.новое(
+		[schema.раздел(блок) for блок in схема.blocks], данные, запись.agent_cells, запись.seen_at
+	)
+
+
+def сводка_разделов(схема, данные: dict | None = None) -> dict:
+	"""Заполненность документа и состояние его разделов — из одного прохода по
+	разделам (`состояния_разделов`).
+
+	Состояние разделов — чтобы список рисовал те же сегменты, что голова
+	документа, а не «Готово 0 из 6» у исписанного документа
+	(learning-services#953)."""
+	разделы = состояния_разделов(схема, данные)
+	return {
+		"blocks_total": len(разделы),
+		"blocks_filled": sum(1 for р in разделы if р["state"] == fill.ГОТОВ),
+		"blocks": разделы,
+	}
+
+
+def _артефакт_целиком(
+	ученик: str, course: str, пространство: str | None, artifact: str, новое: bool = False
+) -> dict:
+	"""Документ с блоками в порядке схемы и «Коротко» (`summary`, если задано);
+	с `новое` — ещё `new_since_visit`: клетки, которые агент записал после
+	просмотра на сайте. Блок или колонка, убранные из схемы, не показываются,
+	но данные остаются в базе — вернутся вместе с ними."""
 	схема = _действующая_схема(course, artifact)
 	экземпляр = _экземпляр(ученик, course, схема.slug, пространство)
 	данные = _данные(экземпляр)
@@ -167,9 +235,75 @@ def _артефакт_целиком(ученик: str, course: str, прост�
 		else 0,
 		"blocks": [_блок(блок, данные) for блок in схема.blocks],
 	}
+	if новое:
+		итог["new_since_visit"] = _новое(схема, данные, экземпляр) if экземпляр else []
 	if коротко:
 		итог["summary"] = коротко
 	return итог
+
+
+def отметить_просмотренным(
+	ученик: str, course: str, пространство: str | None, artifact: str, показан: datetime | None = None
+) -> tuple:
+	"""Ученик посмотрел записанное агентом: `seen_at` — `modified` документа,
+	который показала страница (`показан`; без него — сейчас), просмотренные
+	отметки подрезаются (`news.подрезать`). Время просмотра назад не идёт и не
+	уходит дальше «сейчас». Возвращает ключ документа и время просмотра;
+	документа ещё нет — время `None`, и ничего не заводится.
+
+	`Why:` по `modified` показанного, а не по часам сервера: агент мог
+	записать между чтением страницы и нажатием кнопки, и ученик этого не
+	видел. Отметка агента несёт `modified` своей записи (`write._отметить`) —
+	записанное позже показанного остаётся новым.
+
+	`Why:` `frappe.db.set_value` без `modified`, а не `save()`: сохранение
+	добавило бы запись в журнал `Version` (`version` документа), сдвинуло бы
+	«изменён» в списке и разослало бы `artifact_updated` — а страница
+	показала бы «Агент дописал» на собственный просмотр.
+	"""
+	_, ключ = _действующая_версия(course, artifact)
+	чей = {
+		"student": ученик,
+		"course": course,
+		"artifact": ключ,
+		"organization": пространство or ("is", "not set"),
+	}
+	имя = frappe.db.get_value("Agent Student Artifact", чей)
+	# Блокировка — по ключу найденной строки, как у записи
+	# (`_экземпляр(для_записи=True)`): иначе отметка агента, записанная между
+	# чтением и записью просмотра, пропала бы вместе с подрезкой. `Why:` не
+	# выборкой по одному условию: та блокировала бы по вторичному индексу
+	# документы ученика во всех пространствах, а без документа — промежуток
+	# индекса. Условие повторяется рядом с ключом: строку, которую между двумя
+	# чтениями отвязали от ученика (`reset_student_progress` в архив), просмотр
+	# не трогает.
+	запись = (
+		frappe.db.get_value(
+			"Agent Student Artifact",
+			{"name": имя, **чей},
+			["name", "agent_cells", "seen_at"],
+			as_dict=True,
+			for_update=True,
+		)
+		if имя
+		else None
+	)
+	if not запись:
+		return ключ, None
+	сейчас = now_datetime()
+	просмотрено = min(показан, сейчас) if показан else сейчас
+	if запись.seen_at:
+		просмотрено = max(просмотрено, запись.seen_at)
+	frappe.db.set_value(
+		"Agent Student Artifact",
+		запись.name,
+		{
+			"seen_at": просмотрено,
+			"agent_cells": json.dumps(news.подрезать(запись.agent_cells, просмотрено), ensure_ascii=False),
+		},
+		update_modified=False,
+	)
+	return ключ, просмотрено
 
 
 def _блоки_урока(ученик: str, курс: str, lesson: str, пространство: str | None) -> list[dict]:

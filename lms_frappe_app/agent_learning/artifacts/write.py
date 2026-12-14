@@ -13,8 +13,9 @@ import json
 
 import frappe
 from frappe import _
+from frappe.utils import get_datetime
 
-from lms_frappe_app.agent_learning.artifacts import data, fill, schema
+from lms_frappe_app.agent_learning.artifacts import data, fill, news, schema
 from lms_frappe_app.agent_learning.artifacts.codes import ОЧИСТКА_С_ЗАПИСЬЮ, ПРАВКА_ЗАПОЛНЕННОГО
 from lms_frappe_app.agent_learning.artifacts.course import _блок_схемы
 from lms_frappe_app.agent_learning.artifacts.document import _данные, _заполненность, _экземпляр
@@ -32,6 +33,7 @@ def записать_блок(
 	fields=None,
 	clear=False,
 	fill_only=False,
+	агент: bool | None = None,
 ) -> dict:
 	"""Строки или поля раздела документа ученика — или очистка раздела.
 
@@ -39,13 +41,18 @@ def записать_блок(
 	очистка и правка заполненного тогда — отказ `artifact_overwrite` со
 	списком того, что запись изменила бы (`touched`).
 
+	`агент` — кто пишет (`api.запрос_агента`): `True` — агент, его
+	записанные клетки получают отметку «новое от агента» (`news`); `False` —
+	сайт, затронутые клетки отметку теряют; `None` — вне запроса, отметки не
+	трогаются.
+
 	Контракт — у `api.student.update_artifact`; доступ к курсу и пространство
 	проверяет он. Ответ: заполненность документа, чего не хватает разделу
 	(`empty_cells`) и ID строк, которые завела запись (`created`).
 	"""
 	схема, блок = _блок_схемы(course, artifact, key)
 	раздел = schema.раздел(блок)
-	документ = _экземпляр(ученик, course, схема.slug, пространство)
+	документ = _экземпляр(ученик, course, схема.slug, пространство, для_записи=True)
 	прежние = _данные(документ)
 	# Флаги приходят и булевыми из JSON, и строкой из формы.
 	очистка = clear in (True, 1, "1", "true")
@@ -85,9 +92,12 @@ def записать_блок(
 	# результат тот же, что после очистки.
 	if документ or not очистка:
 		документ = документ or _новый_документ(ученик, course, схема, пространство)
+		# Автор для события `artifact_updated`: вне запроса (`None`) — тоже `site`.
+		документ.flags.artifact_source = "agent" if агент else "site"
 		документ.data = json.dumps(новые, ensure_ascii=False)
 		документ.schema_version = схема.name
 		документ.save(ignore_permissions=True)
+		_отметить(документ, раздел, прежние, новые, агент)
 	return {
 		"artifact": схема.slug,
 		"key": раздел["key"],
@@ -95,6 +105,40 @@ def записать_блок(
 		"empty_cells": fill.пустые_клетки(раздел, новые),
 		"created": созданы,
 	}
+
+
+def _отметить(документ, раздел: dict, прежние: dict, новые: dict, агент: bool | None) -> None:
+	"""Отметки «новое от агента» после записи. Вне запроса (`агент` — `None`:
+	консоль, патч) отметки не трогаются: автора у записи нет.
+
+	`Why:` `frappe.db.set_value` после сохранения, а не полем в `save()`:
+	изменённое при сохранении поле попадает в журнал `Version`, а журнал
+	Frappe отдаёт каждому, кто читает документ (`frappe.desk.form.load.getdoc`,
+	`docinfo.versions`), — руководитель увидел бы, что писал агент, мимо
+	`permlevel` поля. Строка документа уже заблокирована чтением
+	(`_экземпляр(для_записи=True)`), запрос — только когда отметки меняются.
+
+	Время отметки — `modified` этой записи: страница отмечает просмотренным
+	документ, который показала, по его `modified` (`отметить_просмотренным`),
+	и записанное позже остаётся новым.
+	"""
+	if агент is None:
+		return
+	прежние_отметки = news.отметки(документ.get("agent_cells"))
+	отметки = news.обновить(
+		прежние_отметки,
+		*data.изменённые_клетки(раздел, прежние, новые),
+		агент,
+		get_datetime(документ.modified).isoformat(),
+	)
+	if отметки != прежние_отметки:
+		frappe.db.set_value(
+			"Agent Student Artifact",
+			документ.name,
+			"agent_cells",
+			json.dumps(отметки, ensure_ascii=False),
+			update_modified=False,
+		)
 
 
 def _новый_документ(ученик: str, course: str, схема, пространство: str | None):

@@ -29,6 +29,7 @@ from pathlib import Path
 
 import frappe
 from frappe.tests import IntegrationTestCase
+from frappe.utils import set_request
 from PIL import Image
 
 import lms_frappe_app.api
@@ -588,6 +589,17 @@ class IntegrationTestContractExamples(IntegrationTestCase):
 		)
 		self.сверить("student.artifact", student.artifact(course=курс))
 		self.сверить("student.artifact", student.artifact(course=курс, artifact="summary"))
+		self.сверить("student.artifact_seen", student.artifact_seen(course=курс, artifact="summary"))
+		прежний_запрос = getattr(frappe.local, "request", None)
+		set_request(path="/api/method/x", method="POST", headers={"Authorization": "Bearer x"})
+		try:
+			self.сверить_отказ(
+				"student.artifact_seen",
+				student.artifact_seen(course=курс, artifact="summary"),
+				"artifact_seen_on_site_only",
+			)
+		finally:
+			frappe.local.request = прежний_запрос
 		self.сверить(
 			"student.save_chat_state",
 			student.save_chat_state(session=занятие, state=json.dumps({"messages": []}), version="1"),

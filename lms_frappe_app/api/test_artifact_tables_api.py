@@ -139,6 +139,25 @@ class IntegrationTestArtifactAPI(IntegrationTestCase):
 			курс = next(к for к in student.get_my_progress()["data"]["courses"] if к["id"] == self.курс)
 			self.assertEqual(курс["documents"], [перечень])
 
+	def test_состояния_разделов_в_перечне(self):
+		"""Перечень документов отдаёт состояние каждого раздела по порядку схемы
+		(`fill.состояние`): заведённая пустая строка — пусто, текст без
+		обязательного ответа — черновик, а не «Готово 0 из N»."""
+		self.записать("agreements", rows=[{}])
+		self.записать("how_we_decide", fields={"method": "Согласие"})
+		[перечень] = student.artifact(self.курс)["data"]["artifacts"]
+		self.assertEqual(
+			перечень["blocks"],
+			[
+				{"key": "agreements", "title": "Договорённости", "state": "empty"},
+				{"key": "how_we_decide", "title": "Как мы решаем", "state": "done"},
+			],
+		)
+		self.записать("agreements", rows=[{"decision": "Раз в две недели"}])
+		[перечень] = student.artifact(self.курс)["data"]["artifacts"]
+		self.assertEqual([р["state"] for р in перечень["blocks"]], ["draft", "done"])
+		self.assertEqual(перечень["blocks_filled"], 1)
+
 	def test_вид_документа_в_ответе(self):
 		"""Группы и короткие подписи колонок, цепочка блока и «Коротко» документа
 		доходят до `artifact` (learning-services#940); без них ключей нет — это

@@ -10,11 +10,12 @@
 
 import io
 import json
+from datetime import datetime
 
 import frappe
 from frappe.tests import UnitTestCase
 
-from lms_frappe_app.agent_learning.artifacts import codes, data, export, fill, schema
+from lms_frappe_app.agent_learning.artifacts import codes, data, export, fill, news, schema
 from lms_frappe_app.agent_learning.errors import Отказ
 
 ЖУРНАЛ = schema.проверить_раздел(
@@ -382,7 +383,142 @@ class TestЗатронутое(UnitTestCase):
 				self.assertEqual(data.затронутое(ПРАВИЛА, было, стало), ожидается)
 
 
+class TestИзменённыеКлетки(UnitTestCase):
+	"""Какие клетки запись написала и какие опустошила — по ним ставятся и
+	снимаются отметки «новое от агента» (learning-services#953)."""
+
+	def test_раздел_many(self):
+		было = data.записать(ЖУРНАЛ, None, rows=[{"topic": "Ретро", "decision": "Да"}, {"topic": "Созвоны"}])
+		for что, (запись, записанные, опустевшие) in {
+			"новая строка": (
+				{"rows": [{"topic": "Третья", "decision": "Нет"}]},
+				["agreements|A3|topic", "agreements|A3|decision"],
+				[],
+			),
+			"пустая новая строка": ({"rows": [{}]}, [], []),
+			"правка и пустая клетка": (
+				{"rows": [{"id": "A1", "topic": "Демо", "owner": "Маша"}]},
+				["agreements|A1|topic", "agreements|A1|owner"],
+				[],
+			),
+			"то же значение": ({"rows": [{"id": "A1", "topic": "Ретро"}]}, [], []),
+			"стёртая клетка": ({"rows": [{"id": "A1", "decision": ""}]}, [], ["agreements|A1|decision"]),
+			"удалённая строка": (
+				{"delete_rows": ["A1"]},
+				[],
+				["agreements|A1|topic", "agreements|A1|decision"],
+			),
+		}.items():
+			with self.subTest(что):
+				стало = data.записать(ЖУРНАЛ, было, **запись)
+				self.assertEqual(data.изменённые_клетки(ЖУРНАЛ, было, стало), (записанные, опустевшие))
+		self.assertEqual(
+			data.изменённые_клетки(ЖУРНАЛ, было, data.очистить(ЖУРНАЛ, было)),
+			([], ["agreements|A1|topic", "agreements|A1|decision", "agreements|A2|topic"]),
+		)
+
+	def test_раздел_one(self):
+		было = data.записать(ПРАВИЛА, None, fields={"method": "Согласие"})
+		for что, (поля, записанные, опустевшие) in {
+			"новое поле": ({"exception": "Бюджет"}, ["how_we_decide||exception"], []),
+			"правка поля": ({"method": "Голосование"}, ["how_we_decide||method"], []),
+			"то же значение": ({"method": "Согласие"}, [], []),
+			"стёртое поле": ({"method": ""}, [], ["how_we_decide||method"]),
+		}.items():
+			with self.subTest(что):
+				стало = data.записать(ПРАВИЛА, было, fields=поля)
+				self.assertEqual(data.изменённые_клетки(ПРАВИЛА, было, стало), (записанные, опустевшие))
+		self.assertEqual(
+			data.изменённые_клетки(ПРАВИЛА, было, data.очистить(ПРАВИЛА, было)),
+			([], ["how_we_decide||method"]),
+		)
+
+
+class TestНовоеОтАгента(UnitTestCase):
+	"""Отметки «новое от агента»: кто ставит, кто снимает, что видит страница
+	(learning-services#953)."""
+
+	РАНО = "2026-12-01T10:00:00"
+	ПОЗДНО = "2026-12-02T10:00:00"
+
+	def test_обновить(self):
+		прежние = {"a|A1|topic": self.РАНО, "a|A1|note": self.РАНО, "a|A2|topic": self.РАНО}
+		записанные, опустевшие = ["a|A1|topic", "a|A3|topic"], ["a|A2|topic"]
+		self.assertEqual(
+			news.обновить(прежние, записанные, опустевшие, True, self.ПОЗДНО),
+			{"a|A1|topic": self.ПОЗДНО, "a|A1|note": self.РАНО, "a|A3|topic": self.ПОЗДНО},
+			"агент отмечает записанное, опустевшее теряет отметку",
+		)
+		self.assertEqual(
+			news.обновить(прежние, записанные, опустевшие, False, self.ПОЗДНО),
+			{"a|A1|note": self.РАНО},
+			"сайт снимает отметки с того, что изменил",
+		)
+
+	def test_новое_и_подрезка(self):
+		д = data.записать(ЖУРНАЛ, None, rows=[{"topic": "Ретро", "decision": "Да"}, {"topic": "Созвоны"}])
+		д = data.записать(ПРАВИЛА, д, fields={"method": "Согласие"})
+		д["tables"]["agreements"][0]["removed"] = "Убранная колонка"
+		отметки = {
+			"how_we_decide||method": self.ПОЗДНО,
+			"agreements|A2|topic": self.ПОЗДНО,
+			"agreements|A1|decision": self.ПОЗДНО,
+			"agreements|A1|topic": self.РАНО,
+			"agreements|A1|owner": self.ПОЗДНО,  # клетка пуста
+			"agreements|A1|removed": self.ПОЗДНО,  # колонки нет в схеме
+			"gone|G1|x": self.ПОЗДНО,  # раздела нет в схеме
+			"agreements|A9|topic": "не время",
+		}
+		сырые = json.dumps(отметки)
+		разделы = [ЖУРНАЛ, ПРАВИЛА]
+		просмотрено = datetime.fromisoformat("2026-12-01T12:00:00")
+
+		self.assertEqual(
+			news.новое(разделы, д, сырые, просмотрено),
+			[
+				{"block": "agreements", "row": "A1", "column": "decision"},
+				{"block": "agreements", "row": "A2", "column": "topic"},
+				{"block": "how_we_decide", "row": None, "column": "method"},
+			],
+			"новее просмотра, непустое, в схеме; порядок документа",
+		)
+		self.assertEqual(len(news.новое(разделы, д, сырые, None)), 4, "без просмотра — все отмеченные")
+		self.assertEqual(news.новое(разделы, д, None, None), [])
+		self.assertEqual(
+			news.подрезать(сырые, просмотрено),
+			{к: в for к, в in отметки.items() if в == self.ПОЗДНО},
+			"просмотренное и испорченное уходит, записанное позже остаётся",
+		)
+
+
 class TestЗаполненность(UnitTestCase):
+	def test_состояние_раздела(self):
+		"""Готов, черновик или пуст — то же правило, что у страницы документа
+		(`sectionState`): черновик — записано хоть что-то, но раздел не готов."""
+		for имя, раздел, запись, ожидается in (
+			("many: строк нет", ЖУРНАЛ, None, fill.ПУСТ),
+			("many: только заведённая пустая строка", ЖУРНАЛ, {"rows": [{}]}, fill.ПУСТ),
+			("many: нет обязательного", ЖУРНАЛ, {"rows": [{"decision": "Раз в неделю"}]}, fill.ЧЕРНОВИК),
+			(
+				"many: пустая строка рядом с черновиком",
+				ЖУРНАЛ,
+				{"rows": [{}, {"decision": "Да"}]},
+				fill.ЧЕРНОВИК,
+			),
+			("many: заполнен", ЖУРНАЛ, {"rows": [{"topic": "Ретро"}]}, fill.ГОТОВ),
+			("one: полей нет", ПРАВИЛА, None, fill.ПУСТ),
+			("one: только необязательное", ПРАВИЛА, {"fields": {"exception": "Бюджет"}}, fill.ЧЕРНОВИК),
+			("one: обязательное есть", ПРАВИЛА, {"fields": {"method": "Согласие"}}, fill.ГОТОВ),
+		):
+			with self.subTest(имя):
+				д = data.записать(раздел, None, **запись) if запись else data.данные(None)
+				self.assertEqual(fill.состояние(раздел, д), ожидается)
+		# Значение колонки, которой нет в схеме, — не запись: наружу оно не выходит.
+		д = data.данные(
+			{"tables": {"agreements": [{"id": "A1", "removed": "Старое"}]}, "fields": {"gone": "x"}}
+		)
+		self.assertEqual((fill.состояние(ЖУРНАЛ, д), fill.состояние(ПРАВИЛА, д)), (fill.ПУСТ, fill.ПУСТ))
+
 	def test_раздел_many(self):
 		for имя, строки, заполнен, пустые in (
 			("строк нет", [], False, []),

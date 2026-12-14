@@ -393,6 +393,7 @@ Only image data is allowed in quiz answers.,В ответах на тест мо
 Only show assignments from the current course,Показывать только задания текущего курса
 Only show batches that offer a certificate,Показывать только потоки с сертификатом
 Only show courses that offer a certificate,Показывать только курсы с сертификатом
+"Only the learner can mark a document as seen, on the document page",Отметить документ просмотренным может только сам ученик на странице документа
 "Only the user can give consent, on the consent screen",Согласие даётся только самим пользователем на экране согласия
 "Only the user can report their age, on the consent screen",Сообщить о возрасте может только сам пользователь на экране согласия
 "Only the user themselves can do this, on the “Agents and sessions” page",Это может сделать только сам пользователь на странице «Агенты и сессии»
@@ -800,6 +801,7 @@ user ratings,оценок
 {0} homework assignments are awaiting review: students have submitted their work and are waiting for a response.,На проверке — {0} домашек: ученики сдали и ждут ответа.
 {0} homework assignments are awaiting review: students have submitted their work and are waiting for a response.,На проверке — {0} домашки: ученики сдали и ждут ответа.,few
 {0} is already a member of team {1},{0} уже состоит в команде {1}
+{0} must be a date and time,{0} — дата и время
 {0} must be a list,{0} — список
 {0} must be a string,{0} должен быть строкой
 {0} must be an object,{0} — объект

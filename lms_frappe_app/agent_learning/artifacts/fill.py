@@ -1,13 +1,18 @@
 # Copyright (c) 2026, NikoMusaev and contributors
 # For license information, please see license.txt
 
-"""Заполненность раздела и чего ему не хватает."""
+"""Заполненность и состояние раздела и чего ему не хватает."""
 
 from __future__ import annotations
 
 from lms_frappe_app.agent_learning.artifacts.data import поля, строки
 from lms_frappe_app.agent_learning.artifacts.schema import МНОГО
 from lms_frappe_app.agent_learning.artifacts.values import пусто
+
+#: Состояние раздела (`состояние`): готов, черновик, пуст.
+ГОТОВ = "done"
+ЧЕРНОВИК = "draft"
+ПУСТ = "empty"
 
 
 def обязательна(колонка: dict, значения: dict) -> bool:
@@ -30,6 +35,23 @@ def заполнен(раздел: dict, д: dict) -> bool:
 		return bool(ряды) and not _пустые(раздел, ряды)
 	значения = поля(раздел, д)
 	return bool(значения) and not _пустые(раздел, [значения])
+
+
+def состояние(раздел: dict, д: dict) -> str:
+	"""Состояние раздела: `done` — заполнен (`заполнен`); `draft` — не
+	заполнен, но в нём записано хоть одно значение колонки схемы; иначе
+	`empty`.
+
+	`Why:` одно правило и для перечня документов, и для карты курса, и для
+	страницы документа (`sectionState` во фронте): по одной `filled` раздел с
+	текстом без обязательного ответа выглядел пустым — «Готово 0 из 6» у
+	документа, исписанного во всех разделах. Заведённая и оставленная пустой
+	строка — не запись (`непустые_строки`).
+	"""
+	ряды = непустые_строки(раздел, д) if раздел["rows"] == МНОГО else [поля(раздел, д)]
+	if not any(ряды):
+		return ПУСТ
+	return ЧЕРНОВИК if _пустые(раздел, ряды) else ГОТОВ
 
 
 def пустые_клетки(раздел: dict, д: dict) -> list[dict]:
