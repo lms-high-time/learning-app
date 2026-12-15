@@ -809,15 +809,16 @@ class TestЛист(UnitTestCase):
 
 	def test_черновик_пока_готовы_не_все_разделы(self):
 		д = data.записать(self.ЖУРНАЛ_ЛИСТА, None, rows=[{"topic": "Ретро"}])
-		self.assertEqual(export.готовность([self.ЖУРНАЛ_ЛИСТА, ПРАВИЛА], д), (1, 2))
-		self.assertIn('<p class="draft">Черновик · Готово 1 из 2 разделов</p>', self.лист(д))
+		self.assertFalse(export.готов([self.ЖУРНАЛ_ЛИСТА, ПРАВИЛА], д))
+		self.assertIn('<p class="draft">Черновик</p>', self.лист(д))
+		self.assertNotIn("Готово", self.лист(д))
 		self.assertIn(
-			'<p class="draft">Draft · 0 of 1 section ready</p>',
+			'<p class="draft">Draft</p>',
 			self.лист(data.данные(None), разделы=[ПРАВИЛА], язык="en"),
 		)
-		self.assertIn("Готово 0 из 1 раздела", self.лист(data.данные(None), разделы=[ПРАВИЛА]))
 
 		д = data.записать(ПРАВИЛА, д, fields={"method": "Согласие"})
+		self.assertTrue(export.готов([self.ЖУРНАЛ_ЛИСТА, ПРАВИЛА], д))
 		self.assertNotIn('class="draft"', self.лист(д))
 
 	def test_разметка_из_ответа_экранирована(self):
