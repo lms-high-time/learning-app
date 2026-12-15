@@ -10,6 +10,7 @@
 
 import io
 import json
+import re
 from datetime import datetime
 
 import frappe
@@ -666,6 +667,31 @@ class TestЛист(UnitTestCase):
 			"Журнал", разделы or [self.ЖУРНАЛ_ЛИСТА, ПРАВИЛА], д, **{"язык": "ru", **параметры}
 		)
 
+	def test_шрифт_literata_на_экране_и_в_pdf(self):
+		"""Лист набран Literata: на экране — файлами `woff2` с сайта, в PDF —
+		`woff` внутри страницы (learning-services#960)."""
+		from pathlib import Path
+
+		from frappe.utils import scrub_urls
+
+		д = data.записать(ПРАВИЛА, None, fields={"method": "Согласие"})
+		экран, pdf = self.лист(д), self.лист(д, pdf=True)
+		for лист in (экран, pdf):
+			self.assertIn('"Literata", "DejaVu Serif", Georgia, serif', лист)
+		адреса = re.findall(r"url\('/assets/lms_frappe_app/(fonts/[^']+\.woff2)'\)", экран)
+		self.assertEqual(len(адреса), 6)
+		for адрес in адреса:
+			with self.subTest(адрес):
+				self.assertTrue(Path(frappe.get_app_path("lms_frappe_app", "public", адрес)).is_file())
+		self.assertNotIn("data:", экран)
+
+		self.assertEqual(pdf.count("url(data:font/woff;base64,"), 2)
+		self.assertNotIn("/assets/", pdf)
+		# Печать PDF прогоняет лист через `scrub_urls`: правило шрифта она не трогает.
+		self.assertEqual(scrub_urls(pdf), pdf)
+		# Тело листа — одно и то же.
+		self.assertEqual(экран.split("</style>", 1)[1], pdf.split("</style>", 1)[1])
+
 	def test_короткая_подпись(self):
 		for колонка, подпись in (
 			({"title": "Тема: о чём договорились", "short": "Тема договора"}, "Тема договора"),
@@ -691,8 +717,8 @@ class TestЛист(UnitTestCase):
 		self.assertTrue(лист.startswith("<!doctype html>"))
 		# Заголовки раздела и записи — на одной странице с первым ответом.
 		self.assertIn(
-			'<div class="keep"><h2>Договорённости</h2><h3>Ретро</h3>'
-			'<dl><div class="pair"><dt>Решение</dt><dd>Раз в две недели</dd></div></dl></div>',
+			'<div class="group keep"><h2>Договорённости</h2><h3>Ретро</h3>'
+			'<dl><div class="pair keep"><dt>Решение</dt><dd>Раз в две недели</dd></div></dl></div>',
 			лист,
 		)
 		self.assertIn("<dt>Ответственный</dt><dd>Маша</dd>", лист)
@@ -723,8 +749,8 @@ class TestЛист(UnitTestCase):
 				лист = self.лист(д, коротко=коротко, язык=язык)
 				self.assertIn(
 					f'<section class="summary"><h2>{заголовок}</h2><dl>'
-					'<div class="pair"><dt>Как решаем</dt><dd>Согласие</dd></div>'
-					f'<div class="pair"><dt>Первая тема</dt><dd class="empty">{пусто}</dd></div>',
+					'<div class="pair keep"><dt>Как решаем</dt><dd>Согласие</dd></div>'
+					f'<div class="pair keep"><dt>Первая тема</dt><dd class="empty">{пусто}</dd></div>',
 					лист,
 				)
 		# Без «Коротко» в схеме — нет блока.
@@ -733,7 +759,52 @@ class TestЛист(UnitTestCase):
 		# пустая строка записью не считается.
 		д = data.записать(self.ЖУРНАЛ_ЛИСТА, д, rows=[{}, {"topic": "Ретро"}])
 		self.assertIn(
-			'<div class="pair"><dt>Первая тема</dt><dd>Ретро</dd></div>', self.лист(д, коротко=коротко)
+			'<div class="pair keep"><dt>Первая тема</dt><dd>Ретро</dd></div>', self.лист(д, коротко=коротко)
+		)
+
+	def test_длинный_ответ_переносится_по_строкам(self):
+		"""Короткий ответ не разрывается между страницами (`keep`), длинный —
+		переносится по строкам; заголовки над длинным первым ответом — в его
+		первой строке (`lead`), с подписью (learning-services#960)."""
+		абзац = "слово " * 60
+		длинный = "\n".join([абзац.strip()] * 2)
+		# Шесть строк по оценке — ещё целиком; семь коротких абзацев — уже нет.
+		self.assertTrue(export._короткий("строка\n" * 5 + "строка"))
+		self.assertFalse(export._короткий("строка\n" * 6 + "строка"))
+		self.assertFalse(export._короткий(длинный))
+
+		д = data.записать(
+			self.ЖУРНАЛ_ЛИСТА, None, rows=[{"topic": "Ретро", "decision": длинный, "owner": "Маша"}]
+		)
+		д = data.записать(ПРАВИЛА, д, fields={"method": "Согласие", "exception": длинный})
+		лист = self.лист(д)
+		self.assertIn(
+			'<div class="group lead"><div class="heads"><h2>Договорённости</h2><h3>Ретро</h3></div>'
+			f'<dl><div class="pair"><dt>Решение</dt><dd>{длинный}</dd></div></dl></div>'
+			'<dl><div class="pair keep"><dt>Ответственный</dt><dd>Маша</dd></div></dl>',
+			лист,
+		)
+		# Подпись, которая не поместится в строку, — обёртка `keep`: в `lead`
+		# под подпись место в одну строку.
+		длинная = "Подпись " * 8
+		раздел = schema.проверить_раздел(
+			{
+				"key": "notes",
+				"title": "Заметки",
+				"rows": "one",
+				"columns": [{"key": "text", "title": длинная}],
+			}
+		)
+		self.assertIn(
+			f'<div class="group keep"><h2>Заметки</h2><dl><div class="pair"><dt>{длинная.strip()}</dt>',
+			self.лист(data.данные({"fields": {"text": длинный}}), разделы=[раздел]),
+		)
+		# Длинный ответ не первым — пара без `keep`, заголовок — с коротким первым.
+		self.assertIn(
+			'<div class="group keep"><h2>Как мы решаем</h2>'
+			'<dl><div class="pair keep"><dt>Способ</dt><dd>Согласие</dd></div></dl></div>'
+			f'<dl><div class="pair"><dt>Исключение</dt><dd>{длинный}</dd></div></dl>',
+			лист,
 		)
 
 	def test_черновик_пока_готовы_не_все_разделы(self):

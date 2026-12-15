@@ -321,9 +321,14 @@ class IntegrationTestArtifactAPI(IntegrationTestCase):
 		download(self.курс, "agreements_log", format="pdf")
 		self.assertEqual(frappe.response["filename"], "agreements_log.pdf")
 		self.assertTrue(frappe.response["filecontent"].startswith(b"%PDF"))
-		текст = PdfReader(BytesIO(frappe.response["filecontent"])).pages[0].extract_text()
+		страница = PdfReader(BytesIO(frappe.response["filecontent"])).pages[0]
+		текст = страница.extract_text()
 		self.assertIn("Ретро", текст)
 		self.assertIn("src=main.py", текст)
+		# Шрифт листа встроен в PDF (learning-services#960): и кириллица, и
+		# латиница набраны Literata, а не запасным шрифтом образа.
+		шрифты = {ш.get_object()["/BaseFont"] for ш in страница["/Resources"]["/Font"].values()}
+		self.assertEqual(шрифты, {"/Literata-Regular", "/Literata-SemiBold"})
 
 		with self.assertRaises(Отказ) as отказ:
 			download(self.курс, "agreements_log", format="docx")
