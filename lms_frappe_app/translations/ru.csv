@@ -792,8 +792,6 @@ user rating,оценка
 user ratings,оценок
 {0} has published a new batch {1},{0} опубликовал новый поток {1}
 {0} has published a new course {1},{0} опубликовал новый курс {1}
-{0} of {1} section ready,Готово {0} из {1} раздела
-{0} of {1} sections ready,Готово {0} из {1} разделов
 {0} homework assignment is awaiting review,{0} домашка ждёт проверки
 {0} homework assignment is awaiting review: students have submitted their work and are waiting for a response.,На проверке — {0} домашка: ученики сдали и ждут ответа.
 {0} homework assignments are awaiting review,{0} домашек ждут проверки
