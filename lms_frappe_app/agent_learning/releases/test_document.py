@@ -85,7 +85,7 @@ class IntegrationTestДокументИзРелиза(IntegrationTestCase):
 
 	def test_вид_документа_доходит_до_схемы(self):
 		"""Группы и короткие подписи — в колонках блока, цепочка — у блока,
-		«Коротко» — у схемы; тот же вид в новом релизе — та же версия
+		отметка «для себя» — у блока, «Коротко» — у схемы; тот же вид в новом релизе — та же версия
 		(learning-services#940)."""
 		релиз = с_видом_документа(пример_релиза())
 		self.assertEqual(self.спроецировать(релиз)["version"], 1)
@@ -94,6 +94,7 @@ class IntegrationTestДокументИзРелиза(IntegrationTestCase):
 		разделы = релиз["document"]["sections"]
 		self.assertEqual(json.loads(журнал.columns), разделы[0]["columns"])
 		self.assertEqual((json.loads(журнал.chain), правила.chain), ({"who": "responsible"}, None))
+		self.assertEqual((журнал.private, правила.private), (1, 0))
 		summary = frappe.db.get_value(
 			СХЕМА, {"course": self.курс, "slug": "notebook", "is_active": 1}, "summary"
 		)
@@ -119,8 +120,8 @@ class IntegrationTestДокументИзРелиза(IntegrationTestCase):
 		self.assertEqual(self.спроецировать(релиз_с_пробелами(), "notebook")["version"], 1)
 
 	def test_правка_вида_документа_новая_версия(self):
-		"""Релиз, в котором поменялись только «Коротко» или цепочка, — новая версия
-		схемы. Правки копятся: каждая — единственная разница с прошлой публикацией."""
+		"""Релиз, в котором поменялись только «Коротко», цепочка или отметка «для себя», —
+		новая версия схемы. Правки копятся: каждая — единственная разница с прошлой публикацией."""
 		релиз = с_видом_документа(пример_релиза())
 		self.спроецировать(релиз)
 		for версия, (случай, правка) in enumerate(
@@ -129,6 +130,8 @@ class IntegrationTestДокументИзРелиза(IntegrationTestCase):
 				("цепочка", lambda р: р["document"]["sections"][0]["chain"].update(who="decision")),
 				("«Коротко» снято", lambda р: р["document"].pop("summary")),
 				("цепочка снята", lambda р: р["document"]["sections"][0].pop("chain")),
+				("для себя снято", lambda р: р["document"]["sections"][0].pop("private")),
+				("для себя", lambda р: р["document"]["sections"][0].update(private=True)),
 			),
 			start=2,
 		):

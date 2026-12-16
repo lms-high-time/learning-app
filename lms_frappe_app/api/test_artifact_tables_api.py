@@ -167,13 +167,15 @@ class IntegrationTestArtifactAPI(IntegrationTestCase):
 			*ЖУРНАЛ["columns"][1:],
 		]
 		коротко = [{"label": "Первая тема", "section": "agreements", "column": "topic"}]
-		self.схема([{**ЖУРНАЛ, "columns": колонки, "chain": {"who": "owner"}}, ПРАВИЛА], summary=коротко)
+		self.схема([{**ЖУРНАЛ, "columns": колонки, "chain": {"who": "owner"}, "private": True}, ПРАВИЛА], summary=коротко)
 
 		документ = self.документ()
 		журнал, правила = документ["blocks"]
 		self.assertEqual(документ["summary"], коротко)
 		self.assertEqual((журнал["columns"], журнал["chain"]), (колонки, {"who": "owner"}))
-		self.assertNotIn("chain", правила)
+		self.assertTrue(журнал["private"])
+		for ключ in ("chain", "private"):
+			self.assertNotIn(ключ, правила)
 
 	def test_очистка(self):
 		"""Очистка незаведённого документа — не отказ и документа не заводит;
