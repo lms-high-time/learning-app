@@ -15,9 +15,9 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import frappe
-from frappe.utils import get_system_timezone, getdate, now_datetime
+from frappe.utils import get_datetime, get_system_timezone, getdate, now_datetime
 
-from lms_frappe_app.agent_learning.artifacts import data, export, fill, news, schema
+from lms_frappe_app.agent_learning.artifacts import data, edits, export, fill, news, schema
 from lms_frappe_app.agent_learning.artifacts.course import (
 	_действующая_версия,
 	_действующая_схема,
@@ -209,11 +209,18 @@ def сводка_разделов(схема, данные: dict | None = None) 
 
 
 def _артефакт_целиком(
-	ученик: str, course: str, пространство: str | None, artifact: str, новое: bool = False
+	ученик: str,
+	course: str,
+	пространство: str | None,
+	artifact: str,
+	новое: bool = False,
+	агент: str | None = None,
 ) -> dict:
 	"""Документ с блоками в порядке схемы и «Коротко» (`summary`, если задано);
 	с `новое` — ещё `new_since_visit`: клетки, которые агент записал после
-	просмотра на сайте. Блок или колонка, убранные из схемы, не показываются,
+	просмотра на сайте; агенту (`агент` — `oauth_client.агент_запроса`) —
+	`changed_by_learner`: что ученик поправил сам с прошлого чтения этим
+	агентом, и это чтение запоминается (`_правки_ученика`). Блок или колонка, убранные из схемы, не показываются,
 	но данные остаются в базе — вернутся вместе с ними."""
 	схема = _действующая_схема(course, artifact)
 	экземпляр = _экземпляр(ученик, course, схема.slug, пространство)
@@ -237,9 +244,50 @@ def _артефакт_целиком(
 	}
 	if новое:
 		итог["new_since_visit"] = _новое(схема, данные, экземпляр) if экземпляр else []
+	if агент and экземпляр and (правки := _правки_ученика(схема, данные, экземпляр, агент)):
+		итог["changed_by_learner"] = правки
 	if коротко:
 		итог["summary"] = коротко
 	return итог
+
+
+def _правки_ученика(схема, данные: dict, экземпляр, агент: str) -> list[dict]:
+	"""Что ученик поправил с прошлого чтения этим агентом (`edits`); чтение
+	запоминается. Первое чтение — сравнивать не с чем, пусто.
+
+	Время чтения — `modified` прочитанного, а не часы: правка, записанная,
+	пока ответ шёл к агенту, остаётся новой. Строка блокируется, поля
+	перечитываются: одновременные чтения двух агентов и запись с сайта не
+	затирают друг друга. Без `modified` и `save()` — как у просмотра
+	(`отметить_просмотренным`).
+	"""
+	прежнее = news.время(news.отметки(экземпляр.agent_reads).get(агент))
+	прочитано = get_datetime(экземпляр.modified)
+	if прежнее and прежнее >= прочитано:
+		return []
+	запись = frappe.db.get_value(
+		"Agent Student Artifact",
+		{"name": экземпляр.name, "student": экземпляр.student},
+		["agent_reads", "learner_cells"],
+		as_dict=True,
+		for_update=True,
+	)
+	if not запись:
+		return []
+	чтения, отметки = edits.прочитано(запись.agent_reads, запись.learner_cells, агент, прочитано)
+	frappe.db.set_value(
+		"Agent Student Artifact",
+		экземпляр.name,
+		{
+			"agent_reads": json.dumps(чтения, ensure_ascii=False),
+			"learner_cells": json.dumps(отметки, ensure_ascii=False),
+		},
+		update_modified=False,
+	)
+	if not прежнее:
+		return []
+	разделы = [schema.раздел(блок) for блок in схема.blocks]
+	return edits.с_прошлого_чтения(разделы, данные, экземпляр.learner_cells, прежнее)
 
 
 def отметить_просмотренным(

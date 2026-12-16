@@ -16,7 +16,7 @@ from datetime import datetime
 import frappe
 from frappe.tests import UnitTestCase
 
-from lms_frappe_app.agent_learning.artifacts import codes, data, export, fill, news, schema
+from lms_frappe_app.agent_learning.artifacts import codes, data, edits, export, fill, news, schema
 from lms_frappe_app.agent_learning.errors import Отказ
 
 ЖУРНАЛ = schema.проверить_раздел(
@@ -489,6 +489,116 @@ class TestНовоеОтАгента(UnitTestCase):
 			news.подрезать(сырые, просмотрено),
 			{к: в for к, в in отметки.items() if в == self.ПОЗДНО},
 			"просмотренное и испорченное уходит, записанное позже остаётся",
+		)
+
+
+class TestПравкиУченика(UnitTestCase):
+	"""Что ученик поправил сам с прошлого чтения агента (learning-services#967)."""
+
+	РАНО = "2026-12-01T10:00:00"
+	ПОЗДНО = "2026-12-02T10:00:00"
+	МЕЖДУ = datetime.fromisoformat("2026-12-01T12:00:00")
+
+	def _правка(self, прежние, раздел, было, агент=False, **запись):
+		стало = data.очистить(раздел, было) if запись.get("clear") else data.записать(раздел, было, **запись)
+		return edits.обновить(прежние, раздел, было, стало, агент, self.ПОЗДНО)
+
+	def test_обновить(self):
+		было = data.записать(
+			ЖУРНАЛ, None, rows=[{"topic": "Ретро", "decision": "Да"}, {"topic": "Созвоны"}, {}]
+		)
+		прежние = {"agreements|A1|topic": self.РАНО, "agreements|A2|topic": self.РАНО}
+		for что, агент, запись, ожидается in (
+			(
+				"ученик правит, стирает и добавляет",
+				False,
+				{
+					"rows": [
+						{"id": "A1", "decision": ""},
+						{"id": "A2", "topic": "Встречи"},
+						{"topic": "Новая"},
+					]
+				},
+				{
+					"agreements|A1|topic": self.РАНО,
+					"agreements|A1|decision": self.ПОЗДНО,
+					"agreements|A2|topic": self.ПОЗДНО,
+					"agreements|A4|topic": self.ПОЗДНО,
+				},
+			),
+			(
+				"удалённая строка — одна отметка вместо отметок клеток",
+				False,
+				{"delete_rows": ["A1"]},
+				{"agreements|A2|topic": self.РАНО, "agreements|A1|": self.ПОЗДНО},
+			),
+			("удалена пустая строка — сказать нечего", False, {"delete_rows": ["A3"]}, прежние),
+			(
+				"очистка удаляет все строки",
+				False,
+				{"clear": True},
+				{"agreements|A1|": self.ПОЗДНО, "agreements|A2|": self.ПОЗДНО},
+			),
+			(
+				"запись агента снимает отметку с того, что изменила",
+				True,
+				{"rows": [{"id": "A1", "topic": "Демо", "decision": "Нет"}], "delete_rows": ["A2"]},
+				{},
+			),
+			("то же значение — не правка", False, {"rows": [{"id": "A1", "topic": "Ретро"}]}, прежние),
+		):
+			with self.subTest(что):
+				self.assertEqual(self._правка(прежние, ЖУРНАЛ, было, агент, **запись), ожидается)
+
+		стёрта = data.записать(ЖУРНАЛ, было, rows=[{"id": "A2", "topic": ""}])
+		self.assertEqual(
+			self._правка({"agreements|A2|topic": self.РАНО}, ЖУРНАЛ, стёрта, delete_rows=["A2"]),
+			{"agreements|A2|": self.ПОЗДНО},
+			"сначала стёр, потом удалил строку — сказано об удалении",
+		)
+		поля = data.записать(ПРАВИЛА, None, fields={"method": "Согласие"})
+		self.assertEqual(
+			self._правка({}, ПРАВИЛА, поля, clear=True),
+			{"how_we_decide||method": self.ПОЗДНО},
+			"у раздела one строк нет — отмечено поле",
+		)
+
+	def test_с_прошлого_чтения(self):
+		д = data.записать(ЖУРНАЛ, None, rows=[{"topic": "Ретро", "owner": "Маша"}, {"topic": "Созвоны"}])
+		д = data.записать(ПРАВИЛА, д, fields={"method": "Согласие"})
+		отметки = {
+			"how_we_decide||method": self.ПОЗДНО,
+			"agreements|A7|": self.ПОЗДНО,
+			"agreements|A6|": self.РАНО,
+			"agreements|A1|owner": self.ПОЗДНО,
+			"agreements|A1|decision": self.ПОЗДНО,  # стёрта
+			"agreements|A1|topic": self.РАНО,
+			"agreements|A1|removed": self.ПОЗДНО,  # колонки нет в схеме
+			"gone|G1|x": self.ПОЗДНО,  # раздела нет в схеме
+			"gone|G2|": self.ПОЗДНО,
+		}
+		self.assertEqual(
+			edits.с_прошлого_чтения([ЖУРНАЛ, ПРАВИЛА], д, json.dumps(отметки), self.МЕЖДУ),
+			[
+				{"key": "agreements", "row": "A1", "columns": ["decision", "owner"]},
+				{"key": "agreements", "row": "A7", "deleted": True},
+				{"key": "how_we_decide", "row": None, "columns": ["method"]},
+			],
+			"новее чтения, в схеме; порядок документа, удалённые строки — в конце раздела",
+		)
+		self.assertEqual(edits.с_прошлого_чтения([ЖУРНАЛ, ПРАВИЛА], д, None, self.МЕЖДУ), [])
+
+	def test_прочитано(self):
+		отметки = json.dumps({"a|A1|x": self.РАНО, "a|A1|y": self.ПОЗДНО})
+		было = {"Claude": "2026-11-30T10:00:00", "ChatGPT": "2026-11-30T10:00:00"}
+		чтения, остались = edits.прочитано(json.dumps(было), отметки, "Claude", self.МЕЖДУ)
+		self.assertEqual(чтения, {**было, "Claude": self.МЕЖДУ.isoformat()})
+		self.assertEqual(остались, json.loads(отметки), "ChatGPT ещё не видел ни одной")
+		чтения, остались = edits.прочитано(json.dumps(чтения), отметки, "ChatGPT", self.МЕЖДУ)
+		self.assertEqual(остались, {"a|A1|y": self.ПОЗДНО}, "увиденное всеми уходит")
+		раньше = datetime.fromisoformat("2026-11-01T10:00:00")
+		self.assertEqual(
+			edits.прочитано(json.dumps(чтения), отметки, "Claude", раньше)[0], чтения, "назад не идёт"
 		)
 
 

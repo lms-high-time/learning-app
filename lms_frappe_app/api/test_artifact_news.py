@@ -44,7 +44,10 @@ from lms_frappe_app.tests.sample_data import (
 ДОКУМЕНТ = "agreements_log"
 
 
-class IntegrationTestArtifactNews(IntegrationTestCase):
+class ЗапросыДокумента(IntegrationTestCase):
+	"""Ученик с курсом и документом и запросы к нему: агентом по токену, сайтом,
+	вне запроса. Своих тестов нет."""
+
 	def setUp(self):
 		self.addCleanup(frappe.set_user, "Administrator")
 		self.addCleanup(setattr, frappe.local, "request", getattr(frappe.local, "request", None))
@@ -56,14 +59,15 @@ class IntegrationTestArtifactNews(IntegrationTestCase):
 		self.токен = self._токен()
 		frappe.set_user(self.ученик)
 
-	def _токен(self) -> str:
+	def _токен(self, возврат: str = "https://agent.example.com/cb") -> str:
+		"""Токен ученика у нового клиента с этим адресом возврата."""
 		клиент = (
 			frappe.get_doc(
 				{
 					"doctype": "OAuth Client",
 					"app_name": "Агент",
-					"redirect_uris": "https://agent.example.com/cb",
-					"default_redirect_uri": "https://agent.example.com/cb",
+					"redirect_uris": возврат,
+					"default_redirect_uri": возврат,
 					"grant_type": "Authorization Code",
 					"response_type": "Code",
 					"scopes": "all",
@@ -153,8 +157,8 @@ class IntegrationTestArtifactNews(IntegrationTestCase):
 	def перечень(self) -> dict:
 		return student.artifact(self.курс)["data"]["artifacts"][0]
 
-	# --- тесты ---
 
+class IntegrationTestArtifactNews(ЗапросыДокумента):
 	def test_агент_только_по_живому_токену(self):
 		"""Отметку и `source: agent` ставит только запись по токену, поднявшему
 		сессию: кука с мусорным или отозванным токеном и ключ API — сайт, вне
@@ -385,6 +389,8 @@ class IntegrationTestArtifactNewsRawREST(IntegrationTestCase):
 			{
 				"agent_cells": json.dumps({"agreements|A1|topic": "2026-12-01T10:00:00"}),
 				"seen_at": now_datetime(),
+				"learner_cells": json.dumps({"agreements|A1|topic": "2026-12-01T10:00:00"}),
+				"agent_reads": json.dumps({"Claude": "2026-12-01T10:00:00"}),
 			},
 			update_modified=False,
 		)
@@ -392,16 +398,17 @@ class IntegrationTestArtifactNewsRawREST(IntegrationTestCase):
 		frappe.set_user(руководитель)
 		запись = frappe.client.get("Agent Student Artifact", имя)
 		self.assertIn("data", запись, "документ пространства руководитель читает")
-		self.assertEqual((запись.get("agent_cells"), запись.get("seen_at")), (None, None))
+		закрытые = ("agent_cells", "seen_at", "learner_cells", "agent_reads")
+		self.assertEqual([запись.get(поле) for поле in закрытые], [None] * 4)
 		# Список либо отказывает в полях уровня 1, либо отдаёт их пустыми.
 		try:
 			строки = frappe.client.get_list(
-				"Agent Student Artifact", fields=["name", "agent_cells", "seen_at"], filters={"name": имя}
+				"Agent Student Artifact", fields=["name", *закрытые], filters={"name": имя}
 			)
 		except frappe.PermissionError:
 			строки = None
 		if строки is not None:
-			self.assertEqual([(с.get("agent_cells"), с.get("seen_at")) for с in строки], [(None, None)])
+			self.assertEqual([[с.get(поле) for поле in закрытые] for с in строки], [[None] * 4])
 
 		def найти(поле: str, условие: list):
 			try:
@@ -414,6 +421,8 @@ class IntegrationTestArtifactNewsRawREST(IntegrationTestCase):
 		for поле, да, нет in (
 			("seen_at", ["is", "set"], ["is", "not set"]),
 			("agent_cells", ["like", "%agreements%"], ["not like", "%agreements%"]),
+			("learner_cells", ["like", "%agreements%"], ["not like", "%agreements%"]),
+			("agent_reads", ["like", "%Claude%"], ["not like", "%Claude%"]),
 		):
 			with self.subTest(поле):
 				self.assertEqual(найти(поле, да), найти(поле, нет))

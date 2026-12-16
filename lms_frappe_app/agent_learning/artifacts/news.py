@@ -53,7 +53,8 @@ def обновить(
 	return итог
 
 
-def _время(значение: str) -> datetime | None:
+def время(значение: str | None) -> datetime | None:
+	"""Время отметки; не время — `None`."""
 	try:
 		return datetime.fromisoformat(значение)
 	except (TypeError, ValueError):
@@ -61,7 +62,7 @@ def _время(значение: str) -> datetime | None:
 
 
 def _новее(значение: str, порог: datetime | None) -> bool:
-	момент = _время(значение)
+	момент = время(значение)
 	return момент is not None and (порог is None or момент > порог)
 
 

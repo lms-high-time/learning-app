@@ -24,14 +24,14 @@ class AgentStudentArtifact(Document):
 
 	#: Поля, которые сохранение документа не пишет: их ставит только
 	#: `frappe.db.set_value` (`artifacts.write`, `artifacts.document`).
-	ПОЛЯ_МИМО_СОХРАНЕНИЯ = ("agent_cells", "seen_at")
+	ПОЛЯ_МИМО_СОХРАНЕНИЯ = ("agent_cells", "seen_at", "learner_cells", "agent_reads")
 
 	def validate(self):
 		self.artifact = нормализовать_ключ(self.artifact)
 		if not self.artifact:
 			frappe.throw(frappe._("Ключ артефакта обязателен"), frappe.ValidationError)
-		# Что записал агент и когда ученик это просмотрел, сохранение берёт из
-		# базы, а не из документа в памяти. `Why:` `seen_at` пишется без
+		# Что записал агент, что поправил ученик и кто когда это прочитал,
+		# сохранение берёт из базы, а не из документа в памяти. `Why:` `seen_at` пишется без
 		# `modified`, и документ, прочитанный до просмотра (форма Desk), прошёл
 		# бы проверку свежести и вернул бы прежние отметки — и записал бы их в
 		# журнал `Version`, который видят все читатели документа
