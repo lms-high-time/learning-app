@@ -12,7 +12,8 @@
   "lesson",
   "rows",
   "columns",
-  "chain"
+  "chain",
+  "private"
  ],
  "fields": [
   {
@@ -72,13 +73,20 @@
    "description": "Только у раздела many: {who: колонка} — колонка, где записано, кто действует в строке; строки раздела по порядку составляют цепочку. Пусто — цепочки нет",
    "print_hide": 1,
    "report_hide": 1
+  },
+  {
+   "default": "0",
+   "description": "Раздел для себя: в предпросмотр и PDF, которые уходят получателю, не попадает",
+   "fieldname": "private",
+   "fieldtype": "Check",
+   "label": "Для себя"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-11 13:00:00.000000",
+ "modified": "2026-12-16 22:00:00.000000",
  "modified_by": "Administrator",
  "module": "Agent Learning",
  "name": "Agent Artifact Block",

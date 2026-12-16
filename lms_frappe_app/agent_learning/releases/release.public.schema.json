@@ -292,7 +292,8 @@
           "required": ["who"],
           "additionalProperties": false,
           "properties": {"who": {"$ref": "#/$defs/key"}}
-        }
+        },
+        "private": {"type": "boolean"}
       }
     }
   }

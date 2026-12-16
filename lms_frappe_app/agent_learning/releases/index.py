@@ -173,6 +173,7 @@ def строки(релиз: dict, главы: dict[str, str], уроки: dict[
 				"rows": с["rows"],
 				"columns": в_json(с["columns"]),
 				"chain": в_json(с["chain"]) if "chain" in с else None,
+				"private": int(с.get("private", False)),
 			}
 		)
 	таблицы["agent_frame"] = в_json(рамка_курса)
@@ -243,7 +244,7 @@ def цели(релиз: str) -> dict[str, list[dict]]:
 
 def разделы_документа(релиз: str) -> list[dict]:
 	"""Разделы документа релиза по порядку — как в релизе: `{key, title, description, rows,
-	columns}` и `chain`, если раздел её задал."""
+	columns}`, `chain`, если раздел её задал, и `private`, если раздел для себя."""
 	return [
 		{
 			"key": р.section_key,
@@ -252,11 +253,12 @@ def разделы_документа(релиз: str) -> list[dict]:
 			"rows": р.rows,
 			"columns": json.loads(р.columns) if р.columns else [],
 			**({"chain": из_json(р.chain)} if р.chain else {}),
+			**({"private": True} if р.private else {}),
 		}
 		for р in frappe.get_all(
 			РАЗДЕЛ,
 			filters={"parenttype": РЕЛИЗ, "parent": релиз},
-			fields=["section_key", "title", "description", "rows", "columns", "chain"],
+			fields=["section_key", "title", "description", "rows", "columns", "chain", "private"],
 			order_by="idx asc",
 		)
 	]

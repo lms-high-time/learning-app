@@ -119,6 +119,15 @@ class TestСхема(UnitTestCase):
 		)
 		self.assertNotIn("chain", schema.раздел({**строка, "chain": None}))
 
+	def test_раздел_для_себя(self):
+		"""`private` — в разделе, только когда стоит; из строки базы — так же
+		(learning-services#969)."""
+		for значение, есть in ((True, True), (False, False), (None, False)):
+			with self.subTest(значение):
+				раздел = schema.проверить_раздел({"key": "notes", "rows": "one", "private": значение})
+				self.assertEqual(раздел.get("private"), True if есть else None)
+				self.assertEqual("private" in schema.раздел({"block_key": "notes", "private": int(есть)}), есть)
+
 	def test_коротко(self):
 		"""«Коротко» документа: до пяти пунктов `{label, section, column}`, ссылки —
 		на раздел документа и его колонку (learning-services#940)."""
@@ -180,6 +189,7 @@ class TestСхема(UnitTestCase):
 			"цепочка на чужую колонку": раздел(chain={"who": "role"}),
 			"цепочка с лишним ключом": раздел(chain={"who": "topic", "step": "topic"}),
 			"цепочка не объектом": раздел(chain="topic"),
+			"отметка «для себя» строкой": раздел(private="yes"),
 		}.items():
 			with self.subTest(имя):
 				отказ(self, codes.НЕВЕРНАЯ_СХЕМА, lambda описание=описание: schema.проверить_раздел(описание))
@@ -871,6 +881,34 @@ class TestЛист(UnitTestCase):
 		self.assertIn(
 			'<div class="pair keep"><dt>Первая тема</dt><dd>Ретро</dd></div>', self.лист(д, коротко=коротко)
 		)
+
+	def test_раздела_для_себя_на_листе_нет(self):
+		"""Лист уходит получателю: ни ответов раздела для себя, ни пунктов
+		«Коротко» из него, ни «Черновика» из-за него (learning-services#969)."""
+		для_себя = [{**self.ЖУРНАЛ_ЛИСТА, "private": True}, ПРАВИЛА]
+		коротко = [
+			{"label": "Как решаем", "section": "how_we_decide", "column": "method"},
+			{"label": "Пол цены", "section": "agreements", "column": "topic"},
+		]
+		# `decision` без обязательной темы: раздел для себя не готов.
+		д = data.записать(self.ЖУРНАЛ_ЛИСТА, None, rows=[{"decision": "2 200 000"}])
+		for pdf in (False, True):
+			with self.subTest(pdf=pdf):
+				лист = self.лист(д, для_себя, коротко=коротко, pdf=pdf)
+				тело = лист.split("</style>", 1)[1]
+				for нет in ("2 200 000", "Пол цены", "Договорённости"):
+					self.assertNotIn(нет, тело)
+				self.assertIn(
+					'<p class="empty">То, что уходит получателю, ещё не заполнено.</p>', тело
+				)
+
+		д = data.записать(ПРАВИЛА, д, fields={"method": "Согласие"})
+		лист = self.лист(д, для_себя, коротко=коротко)
+		self.assertIn("<dt>Как решаем</dt><dd>Согласие</dd>", лист)
+		self.assertNotIn('class="draft"', лист)
+		self.assertNotIn("2 200 000", лист)
+		# Все пункты «Коротко» — из раздела для себя: блока нет.
+		self.assertNotIn('class="summary"', self.лист(д, для_себя, коротко=коротко[1:]))
 
 	def test_длинный_ответ_переносится_по_строкам(self):
 		"""Короткий ответ не разрывается между страницами (`keep`), длинный —

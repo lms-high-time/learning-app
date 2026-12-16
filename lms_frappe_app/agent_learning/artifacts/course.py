@@ -127,6 +127,7 @@ def проверить_схему(разделы: list, summary: list | None = N
 			"rows": р["rows"],
 			"columns": json.dumps(р["columns"], ensure_ascii=False),
 			"chain": json.dumps(р["chain"], ensure_ascii=False) if "chain" in р else None,
+			"private": int("private" in р),
 		}
 		for р in проверенные
 	]
