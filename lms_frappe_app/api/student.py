@@ -44,6 +44,7 @@ from lms_frappe_app.agent_learning.artifacts.codes import НЕВЕРНОЕ_ЗН�
 from lms_frappe_app.agent_learning.consent import от_имени
 from lms_frappe_app.agent_learning.artifacts.write import записать_блок
 # Функцией, а не модулем: параметр `files` в `submit_homework` затеняет имя.
+from lms_frappe_app.agent_learning.oauth_client import агент_запроса
 from lms_frappe_app.agent_learning.uploads import из_base64
 from lms_frappe_app.agent_learning.write_limits import частота
 from lms_frappe_app.agent_learning import programs as программы
@@ -1245,8 +1246,9 @@ def artifact(course: str, artifact: str | None = None, space: str | None = None)
 	два инструмента для одного вопроса агент выбирает наугад.
 
 	`new_since_visit` — что агент записал после просмотра на сайте — только
-	сайту. `Why:` агенту по токену это шум: он сам и писал, а инструменты MCP
-	не меняются.
+	сайту. `Why:` агенту по токену это шум: он сам и писал. Агенту —
+	обратное, `changed_by_learner`: что ученик поправил сам с прошлого раза,
+	когда документ читал этот агент (learning-services#967).
 	"""
 	ученик = текущий_пользователь()
 	_требовать_доступ_к_курсу(ученик, course)
@@ -1260,7 +1262,7 @@ def artifact(course: str, artifact: str | None = None, space: str | None = None)
 		}
 	return {
 		"space": пространства.наружу(пространство),
-		**_артефакт_целиком(ученик, course, пространство, artifact, новое=новое),
+		**_артефакт_целиком(ученик, course, пространство, artifact, новое=новое, агент=агент_запроса()),
 	}
 
 

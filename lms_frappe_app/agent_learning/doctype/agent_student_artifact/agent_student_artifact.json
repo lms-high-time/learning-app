@@ -17,6 +17,8 @@
   "data",
   "agent_cells",
   "seen_at",
+  "learner_cells",
+  "agent_reads",
   "sb_archive",
   "archived_student",
   "archived_at"
@@ -99,6 +101,28 @@
    "read_only": 1
   },
   {
+   "description": "Что ученик изменил на сайте и когда: {\"<раздел>|<строка>|<колонка>\": \"<время>\"}, у удалённой строки колонка пуста. Прочитанное всеми агентами уходит",
+   "fieldname": "learner_cells",
+   "fieldtype": "JSON",
+   "hidden": 1,
+   "label": "Поправил ученик",
+   "permlevel": 1,
+   "print_hide": 1,
+   "read_only": 1,
+   "report_hide": 1
+  },
+  {
+   "description": "Когда документ последний раз читал каждый из агентов: {\"<агент>\": \"<время>\"}",
+   "fieldname": "agent_reads",
+   "fieldtype": "JSON",
+   "hidden": 1,
+   "label": "Прочитал агент",
+   "permlevel": 1,
+   "print_hide": 1,
+   "read_only": 1,
+   "report_hide": 1
+  },
+  {
    "collapsible": 1,
    "fieldname": "sb_archive",
    "fieldtype": "Section Break",
@@ -123,7 +147,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-11 12:00:00.000000",
+ "modified": "2026-12-16 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Agent Learning",
  "name": "Agent Student Artifact",

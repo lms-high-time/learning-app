@@ -15,11 +15,12 @@ import frappe
 from frappe import _
 from frappe.utils import get_datetime
 
-from lms_frappe_app.agent_learning.artifacts import data, fill, news, schema
+from lms_frappe_app.agent_learning.artifacts import data, edits, fill, news, schema
 from lms_frappe_app.agent_learning.artifacts.codes import ОЧИСТКА_С_ЗАПИСЬЮ, ПРАВКА_ЗАПОЛНЕННОГО
 from lms_frappe_app.agent_learning.artifacts.course import _блок_схемы
 from lms_frappe_app.agent_learning.artifacts.document import _данные, _заполненность, _экземпляр
 from lms_frappe_app.agent_learning.errors import Отказ
+from lms_frappe_app.agent_learning.oauth_client import агент_запроса
 
 
 def записать_блок(
@@ -44,7 +45,7 @@ def записать_блок(
 	`агент` — кто пишет (`api.запрос_агента`): `True` — агент, его
 	записанные клетки получают отметку «новое от агента» (`news`); `False` —
 	сайт, затронутые клетки отметку теряют; `None` — вне запроса, отметки не
-	трогаются.
+	трогаются. Правки ученика для агента (`edits`) — наоборот: их отмечает сайт.
 
 	Контракт — у `api.student.update_artifact`; доступ к курсу и пространство
 	проверяет он. Ответ: заполненность документа, чего не хватает разделу
@@ -108,7 +109,7 @@ def записать_блок(
 
 
 def _отметить(документ, раздел: dict, прежние: dict, новые: dict, агент: bool | None) -> None:
-	"""Отметки «новое от агента» после записи. Вне запроса (`агент` — `None`:
+	"""Отметки «новое от агента» и правок ученика после записи. Вне запроса (`агент` — `None`:
 	консоль, патч) отметки не трогаются: автора у записи нет.
 
 	`Why:` `frappe.db.set_value` после сохранения, а не полем в `save()`:
@@ -124,19 +125,29 @@ def _отметить(документ, раздел: dict, прежние: dict
 	"""
 	if агент is None:
 		return
-	прежние_отметки = news.отметки(документ.get("agent_cells"))
-	отметки = news.обновить(
-		прежние_отметки,
-		*data.изменённые_клетки(раздел, прежние, новые),
-		агент,
-		get_datetime(документ.modified).isoformat(),
-	)
-	if отметки != прежние_отметки:
+	когда = get_datetime(документ.modified).isoformat()
+	прежде = {
+		поле: news.отметки(документ.get(поле)) for поле in ("agent_cells", "learner_cells", "agent_reads")
+	}
+	стало = {
+		"agent_cells": news.обновить(
+			прежде["agent_cells"], *data.изменённые_клетки(раздел, прежние, новые), агент, когда
+		)
+	}
+	# Отсчёт агента начинает и первая его запись. `Why:` документ заводится
+	# при записи, и чтение до неё запомнить негде: правки ученика к первому
+	# документу курса агент в новом чате пропустил бы. Дальше отсчёт двигает
+	# только чтение: запись об остальных правках агенту не говорит.
+	if агент and (имя := агент_запроса()):
+		стало["agent_reads"] = {имя: когда, **прежде["agent_reads"]}
+	# Пока документ не видел ни один агент, отмечать правки не для кого.
+	if прежде["agent_reads"]:
+		стало["learner_cells"] = edits.обновить(прежде["learner_cells"], раздел, прежние, новые, агент, когда)
+	if изменилось := {поле: з for поле, з in стало.items() if з != прежде[поле]}:
 		frappe.db.set_value(
 			"Agent Student Artifact",
 			документ.name,
-			"agent_cells",
-			json.dumps(отметки, ensure_ascii=False),
+			{поле: json.dumps(з, ensure_ascii=False) for поле, з in изменилось.items()},
 			update_modified=False,
 		)
 

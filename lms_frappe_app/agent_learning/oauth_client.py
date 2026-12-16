@@ -22,6 +22,7 @@ import frappe
 
 from lms_frappe_app.agent_learning import cimd
 from lms_frappe_app.agent_learning.oauth_server import ПОЛЕ_СЕМЬИ
+from lms_frappe_app.api import запрос_агента
 from lms_frappe_app.install import КЛЮЧ_ЧАТА_ID
 
 РОЛИ_ПЛАТФОРМЫ = ("LMS Student", "Course Creator")
@@ -64,6 +65,25 @@ def агент_клиента(клиент: str, redirect_uris: str | None, кл
 	if len(агенты) == 1 and None not in агенты:
 		return агенты.pop()
 	return ДРУГОЙ_АГЕНТ
+
+
+def агент_запроса() -> str | None:
+	"""Какой агент прислал запрос — имя для отсчёта «с прошлого раза»: Claude,
+	ChatGPT, веб-чат, а незнакомый — по своему OAuth-клиенту. Не агент
+	(`api.запрос_агента`) — `None`.
+
+	`Why:` у знакомых агентов — имя, а не клиент: переподключённый коннектор
+	регистрирует нового клиента, и отсчёт начинался бы заново. Незнакомых
+	одно имя «Другой» свалило бы в один отсчёт.
+	"""
+	if not запрос_агента():
+		return None
+	access_token = frappe.get_request_header("Authorization").split(" ")[1]
+	клиент = frappe.db.get_value("OAuth Bearer Token", access_token, "client")
+	агент = агент_клиента(
+		клиент, frappe.db.get_value("OAuth Client", клиент, "redirect_uris"), frappe.conf.get(КЛЮЧ_ЧАТА_ID)
+	)
+	return клиент if агент == ДРУГОЙ_АГЕНТ else агент
 
 
 def _агент_адреса(адрес: str) -> str | None:
