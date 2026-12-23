@@ -101,7 +101,7 @@ class IntegrationTestCourseAllocation(IntegrationTestCase):
 		# У зачисления свой прогресс: пересоздание обнулило бы пройденное.
 		добавить_в_организацию(ПЕРВЫЙ, self.организация)
 		назначение = self.назначить()
-		назначение.deadline = "2026-12-31"
+		назначение.deadline = "2099-12-31"
 		назначение.save(ignore_permissions=True)
 
 		записи = frappe.get_all("LMS Enrollment", filters={"member": ПЕРВЫЙ, "course": self.курс})

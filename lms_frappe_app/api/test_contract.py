@@ -541,7 +541,7 @@ class IntegrationTestContractExamples(IntegrationTestCase):
 				"doctype": "Course Allocation",
 				"organization": self.организация,
 				"course": курс,
-				"deadline": "2026-12-31",
+				"deadline": "2099-12-31",
 			}
 		).insert(ignore_permissions=True)
 

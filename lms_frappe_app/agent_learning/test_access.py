@@ -80,11 +80,11 @@ class IntegrationTestAccess(IntegrationTestCase):
 			self.заново()
 			организация = self.организация()
 			добавить_в_организацию(self.ученик, организация)
-			self.назначить(организация, deadline="2026-12-31", mandatory=1)
+			self.назначить(организация, deadline="2099-12-31", mandatory=1)
 
 			курс = self.мой_курс()
 
-			self.assertEqual(str(курс["deadline"]), "2026-12-31")
+			self.assertEqual(str(курс["deadline"]), "2099-12-31")
 			self.assertTrue(курс["mandatory"])
 			self.assertFalse(курс["overdue"])
 
@@ -102,7 +102,7 @@ class IntegrationTestAccess(IntegrationTestCase):
 			вторая = self.организация()
 			добавить_в_организацию(self.ученик, первая)
 			добавить_в_организацию(self.ученик, вторая)
-			self.назначить(первая, deadline="2026-12-31")
+			self.назначить(первая, deadline="2099-12-31")
 			self.назначить(вторая, deadline="2026-06-30")
 
 			self.assertEqual(str(self.мой_курс()["deadline"]), "2026-06-30")
@@ -114,7 +114,7 @@ class IntegrationTestAccess(IntegrationTestCase):
 			добавить_в_организацию(self.ученик, приостановленная)
 			добавить_в_организацию(self.ученик, действующая)
 			self.назначить(приостановленная)
-			self.назначить(действующая, deadline="2026-12-31")
+			self.назначить(действующая, deadline="2099-12-31")
 			frappe.db.set_value("Learning Organization", приостановленная, "status", "Suspended")
 
 			курс = self.мой_курс()

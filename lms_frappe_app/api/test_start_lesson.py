@@ -588,7 +588,7 @@ class IntegrationTestStartLessonChoice(IntegrationTestCase):
 		self.ученик = создать_ученика(f"choice-{суффикс}@example.com")
 		self.организация = создать_организацию(f"Выбор {суффикс}")
 		добавить_в_организацию(self.ученик, self.организация)
-		self.назначить(self.курс, "2026-12-31")
+		self.назначить(self.курс, "2099-12-31")
 		frappe.set_user(self.ученик)
 
 	def назначить(self, курс: str, срок: str) -> None:
