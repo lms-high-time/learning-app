@@ -18,7 +18,7 @@ class TestКомпетенцииСтарта(UnitTestCase):
 		whole-1 без цели."""
 		итог = компетенции_старта(
 			self.карта,
-			[{"competency": "base-2", "target": 2}, {"competency": "whole-1", "target": 3}],
+			[{"competency": "base-2", "target": 2}, {"competency": "whole-1", "target": 3, "cap": 2}],
 			{"whole-1": "Признаки уровней whole-1.", "base-1": ["не", "строка"]},
 		)
 		self.assertEqual(
@@ -32,6 +32,7 @@ class TestКомпетенцииСтарта(UnitTestCase):
 				"title": "Обоснование устройства",
 				"description": "Обосновываете устройство целиком.",
 				"target": 3,
+				"cap": 2,
 				"parts": [
 					{"competency": "base-1", "from_level": 1},
 					{"competency": "base-2", "from_level": 3},
@@ -45,6 +46,8 @@ class TestКомпетенцииСтарта(UnitTestCase):
 		)
 		# Текст не строкой и отсутствующий текст — null; у базовой составляющих нет.
 		self.assertEqual((итог[0]["text"], итог[2]["text"], итог[2]["parts"]), (None, None, []))
+		# Предел автора не поставлен — null.
+		self.assertEqual((итог[0]["cap"], итог[2]["cap"]), (None, None))
 
 	def test_без_целей_и_чужой_ключ(self):
 		self.assertEqual(компетенции_старта(self.карта, [], {}), [])

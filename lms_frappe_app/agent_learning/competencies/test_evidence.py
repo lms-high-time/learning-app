@@ -274,6 +274,31 @@ class IntegrationTestСвидетельства(IntegrationTestCase):
 		)
 		self.assertEqual(frappe.db.count(evidence.ЖУРНАЛ, {"student": self.ученик}), 2)
 
+	def test_предел_урока(self):
+		"""Предел автора из релиза (learning-services#982): в занятиях этого урока — не выше `cap`;
+		у других уроков и компетенций предела нет, затруднение он не трогает."""
+		from lms_frappe_app.tests.release_sample import пример_релиза, с_каталогом_компетенций
+		from lms_frappe_app.tests.sample_data import курс_из_релиза
+
+		р = с_каталогом_компетенций(пример_релиза(f"cap-{frappe.generate_hash(length=6)}"))
+		р["lessons"][0]["competencies"] = [{"competency": "base-1", "target": 3, "cap": 2}]
+		_, релиз = курс_из_релиза(релиз=р)
+
+		def записать(ключ, уровень, исход="confirmed", урок="l-1", компетенция="base-1"):
+			return evidence.записать(
+				self.занятие, релиз, урок, компетенция, исход, уровень, ТЕКСТЫ, "work", ОТМЕТКИ, ключ
+			)["state"]
+
+		self.assertEqual(
+			_код(lambda: записать("c-1", 3)),
+			("level_capped", {"level": 3, "cap": 2, "reason": "lesson"}),
+		)
+		self.assertEqual(frappe.db.count(evidence.ЖУРНАЛ, {"student": self.ученик}), 0)
+		self.assertEqual(записать("c-2", 2)["level"], 2)
+		self.assertEqual(записать("c-3", 3, исход="difficulty")["last_outcome"], "difficulty")
+		self.assertEqual(записать("c-4", 3, компетенция="whole-1")["level"], 3)
+		self.assertEqual(записать("c-5", 3, урок="l-3")["level"], 3)
+
 	def test_компетенция_не_из_карты_ничего_не_пишет(self):
 		self.assertEqual(
 			_код(lambda: self.записать("x-1", компетенция="no-such-skill"))[0], "competency_unknown"

@@ -183,8 +183,8 @@ def строки(релиз: dict, главы: dict[str, str], уроки: dict[
 
 
 def _цели_целыми(цели: list[dict]) -> list[dict]:
-	"""Цели урока по компетенциям с целым уровнем: схема принимает `3.0` за целое (learning-services#811)."""
-	return [{**ц, "target": int(ц["target"])} for ц in цели]
+	"""Цели урока по компетенциям с целыми уровнями: схема принимает `3.0` за целое (learning-services#811)."""
+	return [{**ц, **{поле: int(ц[поле]) for поле in ("target", "cap") if поле in ц}} for ц in цели]
 
 
 def ключи(релиз: str | None) -> dict[str, list[str]]:
@@ -572,8 +572,8 @@ def сбросить_кэш_карт() -> None:
 
 
 def компетенции_урока(релиз: str, ключ: str) -> list[dict]:
-	"""Цели урока по компетенциям (`lessons[].competencies`): `{competency, target}` по порядку
-	релиза; у урока без целей — `[]`."""
+	"""Цели урока по компетенциям (`lessons[].competencies`): `{competency, target}` и, если
+	автор поставил, `cap` — по порядку релиза; у урока без целей — `[]`."""
 	return _список_json(
 		frappe.db.get_value(УРОК, {"parenttype": РЕЛИЗ, "parent": релиз, "lesson_key": ключ}, "competencies")
 	)
