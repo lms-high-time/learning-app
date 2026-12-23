@@ -131,6 +131,10 @@ class TestУровниЦелыми(UnitTestCase):
 		self.assertEqual(
 			index._цели_целыми([{"competency": "K1", "target": 3.0}]), [{"competency": "K1", "target": 3}]
 		)
+		self.assertEqual(
+			index._цели_целыми([{"competency": "K1", "target": 3, "cap": 2.0}]),
+			[{"competency": "K1", "target": 3, "cap": 2}],
+		)
 
 
 class IntegrationTestАудит(IntegrationTestCase):
