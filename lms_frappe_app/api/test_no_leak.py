@@ -158,7 +158,7 @@ class IntegrationTestNoLeakOutsideQuiz(IntegrationTestCase):
 				"doctype": "Course Allocation",
 				"organization": self.организация,
 				"course": self.курс,
-				"deadline": "2026-12-31",
+				"deadline": "2099-12-31",
 			}
 		).insert(ignore_permissions=True)
 		self.менеджер = создать_менеджера(f"leakmg-{суффикс}@example.com", self.организация)

@@ -957,7 +957,8 @@ class IntegrationTestQueryBudget(IntegrationTestCase):
 				"doctype": "Course Allocation",
 				"organization": self.организация,
 				"course": курс,
-				"deadline": "2026-12-31",
+				# Срок далеко: близкий включает сигнал «темп к сроку», а он стоит двух запросов.
+				"deadline": "2099-12-31",
 				"mandatory": 1,
 			}
 		).insert(ignore_permissions=True)

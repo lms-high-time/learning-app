@@ -52,7 +52,7 @@ class IntegrationTestManagerAPI(IntegrationTestCase):
 					"doctype": "Course Allocation",
 					"organization": организация,
 					"course": self.курс,
-					"deadline": "2026-12-31",
+					"deadline": "2099-12-31",
 					"mandatory": 1,
 				}
 			).insert(ignore_permissions=True)
@@ -84,7 +84,7 @@ class IntegrationTestManagerAPI(IntegrationTestCase):
 
 			self.assertEqual(строка["status"], "not_started")
 			self.assertEqual(строка["progress"], 0.0)
-			self.assertEqual(str(строка["deadline"]), "2026-12-31")
+			self.assertEqual(str(строка["deadline"]), "2099-12-31")
 			self.assertTrue(строка["mandatory"])
 			self.assertFalse(строка["overdue"])
 
@@ -274,7 +274,7 @@ class IntegrationTestManagerRole(IntegrationTestCase):
 				"doctype": "Course Allocation",
 				"organization": self.компания,
 				"course": self.курс,
-				"deadline": "2026-12-31",
+				"deadline": "2099-12-31",
 			}
 		).insert(ignore_permissions=True)
 
