@@ -59,7 +59,7 @@ class IntegrationTestStudentAPI(IntegrationTestCase):
 				"doctype": "Course Allocation",
 				"organization": self.организация,
 				"course": self.курс,
-				"deadline": "2026-12-31",
+				"deadline": "2099-12-31",
 				"mandatory": 1,
 			}
 		).insert(ignore_permissions=True)
@@ -81,7 +81,7 @@ class IntegrationTestStudentAPI(IntegrationTestCase):
 		курсы = student.list_my_courses()["data"]["courses"]
 		мой = next(к for к in курсы if к["id"] == self.курс)
 
-		self.assertEqual(str(мой["deadline"]), "2026-12-31")
+		self.assertEqual(str(мой["deadline"]), "2099-12-31")
 		self.assertTrue(мой["mandatory"])
 		self.assertEqual(мой["progress"]["lessons_total"], 1)
 		self.assertEqual(мой["progress"]["lessons_completed"], 0)
