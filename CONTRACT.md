@@ -463,6 +463,7 @@ JSON или где тег не закрыт, а Desk выводит часть �
 { "ok": true, "data": {
   "course": "p3-express", "title": "P3.express", "next_lesson": "lesson-2",
   "documents": [ { "artifact": "project_summary", "title": "Резюме проекта",
+                   "purpose": "Проект на одной странице.",
                    "blocks_total": 6, "blocks_filled": 2, "new_since_visit": 1,
                    "blocks": [ { "key": "goal", "title": "Цель", "filled": true, "state": "done" },
                                { "key": "sponsor", "title": "Спонсор и менеджер", "filled": true,
@@ -519,6 +520,10 @@ JSON или где тег не закрыт, а Desk выводит часть �
 всем: что курс оставит после себя, — его обещание. Зачисленному — ещё
 `blocks_total` и `blocks_filled` у документа и `filled` у блока, по тем же
 правилам, что у `artifact`. У курса без документа — пустые списки.
+
+`purpose` у документа — зачем он ученику, словами автора; `null`, если автор не
+написал. Виден всем: страница курса показывает его вместо общей фразы
+(learning-services#1007).
 
 `new_since_visit` у документа — сколько ответов агент записал в него после
 просмотра на сайте, то же число, что в перечне `artifact`: из него карточка

@@ -141,6 +141,7 @@ class IntegrationTestCourseMapDocuments(IntegrationTestCase):
 				{
 					"artifact": "summary",
 					"title": "Резюме проекта",
+					"purpose": None,
 					# Все разделы по порядку схемы, и не только собранные на уроке (#856).
 					"blocks": [{"key": "goal", "title": "Цель"}, {"key": "sponsor", "title": "Спонсор"}],
 				}
@@ -156,6 +157,15 @@ class IntegrationTestCourseMapDocuments(IntegrationTestCase):
 
 		self.assertEqual(карта["documents"], [])
 		self.assertEqual(карта["chapters"][0]["lessons"][0]["blocks"], [])
+
+	def test_назначение_документа_видно_и_гостю(self):
+		"""Страница курса говорит, зачем документ, словами автора (learning-services#1007)."""
+		frappe.db.set_value(
+			"Agent Course Artifact", {"course": self.курс, "slug": "summary"}, "purpose", "Проект на странице."
+		)
+		frappe.set_user("Guest")
+
+		self.assertEqual(self.карта()["documents"][0]["purpose"], "Проект на странице.")
 
 	def test_ученик_видит_заполненность(self):
 		ученик = создать_ученика(f"map-doc-{frappe.generate_hash(length=6)}@example.com")
