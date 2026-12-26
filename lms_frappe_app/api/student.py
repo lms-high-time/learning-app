@@ -99,6 +99,7 @@ from lms_frappe_app.agent_learning.competencies import queue as очередь_�
 from lms_frappe_app.agent_learning.competencies import views as представления_карты
 from lms_frappe_app.agent_learning.releases import diagrams as схемы
 from lms_frappe_app.agent_learning.releases import index
+from lms_frappe_app.agent_learning.releases import items as пункты_пакета
 from lms_frappe_app.agent_learning.runs import service as прохождения
 from lms_frappe_app.agent_learning.permissions import видит_всё
 from lms_frappe_app.agent_learning.profile import КЛЮЧИ_ПРОФИЛЯ, заполненность, профиль
@@ -684,7 +685,8 @@ def lesson_item(session: str, goal: str) -> dict:
 
 	Только чтение: статус — сохранённый в прохождении ученика, без блокировки
 	и сверки (`runs.статус_пункта`); прохождения ещё нет — `open`. Пункт и его
-	поля — из действующего релиза, текст — из `items` среза пакета урока.
+	поля — из действующего релиза, текст — из `items` среза пакета урока; пункту,
+	который ситуацию только называет, добавлены её условия (`releases.items`).
 	Свидетельства в ответе нет. Урок прохождения занятия снят из действующего
 	релиза — отказ `lesson_not_in_release`.
 	"""
@@ -702,13 +704,12 @@ def lesson_item(session: str, goal: str) -> dict:
 			goal=goal,
 			goals=[п["key"] for п in пункты],
 		)
-	подробности = index.пакет_урока(релиз, ключ).get("items")
 	return {
 		"goal": {
 			**пункт,
 			"status": прохождения.статус_пункта(занятие.student, занятие.course, ключ, goal),
 		},
-		"details": _текст_пакета(подробности.get(goal) if isinstance(подробности, dict) else None),
+		"details": пункты_пакета.подробности(index.пакет_урока(релиз, ключ).get("items"), goal),
 	}
 
 
