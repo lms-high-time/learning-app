@@ -222,6 +222,15 @@ class IntegrationTestCourseMapCompetencies(IntegrationTestCase):
 		релиз["lessons"][0]["competencies"] = [{"competency": к["whole"], "target": 3}]
 		релиз["lessons"][1]["competencies"] = [{"competency": отдельная, "target": 2}]
 		релиз["lessons"][2]["competencies"] = [{"competency": к["b"], "target": 2}]
+		релиз["course"]["skills"] = [
+			{
+				"title": "Решать целиком",
+				"text": "Собираете решение из частей.",
+				"parts": [к["whole"], к["b"]],
+				"translations": {"en": {"title": "Decide", "text": "You put it together."}},
+			},
+			{"title": "Отдельно", "text": "Делаете одно дело.", "parts": [отдельная, "gone-from-map"]},
+		]
 		курс, _ = курс_из_релиза(релиз=релиз)
 		frappe.db.set_value("LMS Course", курс, "published", 1)
 		return курс, к, отдельная
@@ -253,6 +262,28 @@ class IntegrationTestCourseMapCompetencies(IntegrationTestCase):
 				кратко(отдельная, 2),
 			],
 		)
+
+	def test_крупные_умения_курса_на_языке_запроса(self):
+		"""`skills` — тексты автора и плоские компетенции карты; чужого ключа в карте нет — пропущен."""
+		курс, к, отдельная = self.курс_с_картой()
+		frappe.set_user("Guest")
+		язык = frappe.local.lang
+		self.addCleanup(setattr, frappe.local, "lang", язык)
+
+		frappe.local.lang = "ru"
+		умения = public.course_map(course=курс)["data"]["skills"]
+		self.assertEqual([у["title"] for у in умения], ["Решать целиком", "Отдельно"])
+		self.assertEqual(
+			[[ч["key"] for ч in у["parts"]] for у in умения], [[к["whole"], к["b"]], [отдельная]]
+		)
+		for часть in умения[0]["parts"]:
+			self.assertNotIn("parts", часть)
+			self.assertNotIn("status", часть)
+
+		frappe.local.lang = "en"
+		умения = public.course_map(course=курс)["data"]["skills"]
+		self.assertEqual((умения[0]["title"], умения[0]["text"]), ("Decide", "You put it together."))
+		self.assertEqual(умения[1]["title"], "Отдельно", "без перевода — русский")
 
 	def test_зачисленный_видит_свой_уровень_у_компетенций_с_целью(self):
 		from lms_frappe_app.tests.sample_data import зачислить_на_курс

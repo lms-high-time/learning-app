@@ -91,6 +91,34 @@
               "description": {"$ref": "#/$defs/public_text", "description": "markdown"}
             }
           }
+        },
+        "skills": {
+          "type": "array",
+          "description": "Чему научит курс: крупные умения для страницы курса, parts — компетенции каталога, из которых умение складывается. Необязательно.",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["title", "text", "parts"],
+            "additionalProperties": false,
+            "properties": {
+              "title": {"$ref": "#/$defs/text"},
+              "text": {"$ref": "#/$defs/public_text"},
+              "parts": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/key"}},
+              "translations": {
+                "type": "object",
+                "propertyNames": {"$ref": "#/$defs/language"},
+                "additionalProperties": {
+                  "type": "object",
+                  "required": ["title", "text"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "title": {"$ref": "#/$defs/text"},
+                    "text": {"$ref": "#/$defs/public_text"}
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },

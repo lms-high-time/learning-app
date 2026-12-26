@@ -91,7 +91,11 @@ def course_map(course: str, space: str | None = None) -> dict:
 	(1–4 или `null`), как у `my_competencies` (learning-services#857); у
 	компетенции без цели и у прочих этих ключей нет.
 
-	Название курса и цели анонса — на языке запроса, если у курса есть их
+	`skills` — крупные умения курса, `{title, text, parts}`: их автор пишет для
+	страницы курса, `parts` — те же компетенции с целью и уровнем. Нет в
+	релизе — пустой список (learning-services#1007).
+
+	Название курса, умения и цели анонса — на языке запроса, если у курса есть их
 	перевод (learning-services#738); главы, уроки, цели уроков и компетенции —
 	русские.
 	"""
@@ -129,6 +133,7 @@ def course_map(course: str, space: str | None = None) -> dict:
 		if цели_компетенций
 		else []
 	)
+	умения = _умения_курса(релиз, компетенции) if релиз else []
 	номера = {урок: номер for номер, урок in enumerate(порядок, start=1)}
 	документы, блоки_уроков = _документы_курса(
 		course, frappe.session.user if зачислен else None, space, новое=not запрос_агента()
@@ -162,6 +167,7 @@ def course_map(course: str, space: str | None = None) -> dict:
 		**ученику,
 		"documents": документы,
 		"competencies": компетенции,
+		"skills": умения,
 		"chapters": [
 			{
 				"title": глава["title"],
@@ -334,6 +340,7 @@ def _анонс(course: str) -> dict:
 		"objectives": announcements.цели_курса(course, переводы_курса.язык_запроса()),
 		"documents": [],
 		"competencies": [],
+		"skills": [],
 		"chapters": [],
 	}
 	if frappe.session.user != "Guest":
@@ -472,6 +479,30 @@ def _компетенции_карты(
 		{**_с_уровнем(к), **({"parts": [_с_уровнем(ч) for ч in к["parts"]]} if "parts" in к else {})}
 		for к in представления.для_витрины(карта)
 	]
+
+
+def _умения_курса(релиз: str, компетенции: list[dict]) -> list[dict]:
+	"""Крупные умения курса (`course.skills` релиза) на языке запроса (learning-services#1007).
+
+	`parts` — компетенции витрины (`_компетенции_карты`) с целью и уровнем ученика, без вложенных
+	частей. Ключ, которого в карте курса нет, пропускается: каталог мог измениться после релиза.
+	"""
+	по_ключу = {}
+	for к in компетенции:
+		for ч in (к, *к.get("parts", [])):
+			по_ключу.setdefault(ч["key"], {поле: з for поле, з in ч.items() if поле != "parts"})
+	язык = переводы_курса.язык_запроса()
+	итог = []
+	for у in index.умения(релиз):
+		тексты = (у.get("translations") or {}).get(язык) or у
+		итог.append(
+			{
+				"title": тексты["title"],
+				"text": тексты["text"],
+				"parts": [по_ключу[ключ] for ключ in у["parts"] if ключ in по_ключу],
+			}
+		)
+	return итог
 
 
 def _документы_курса(

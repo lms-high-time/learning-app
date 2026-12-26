@@ -72,6 +72,8 @@ def _ключи(р: dict, к: list) -> None:
 	_повторы([ц["key"] for у in уроки for ц in у["objectives"]], "objectives", к)
 	_повторы([в["key"] for у in уроки for в in у["quiz"]["questions"]], "questions", к)
 	_повторы([т["key"] for т in р["course"]["glossary"]], "course.glossary", к)
+	# Компетенция входит в одно умение: иначе страница показала бы её дважды.
+	_повторы([ключ for у in р["course"].get("skills") or [] for ключ in у["parts"]], "course.skills", к)
 	for у in уроки:
 		# Пространство пункта — урок: одно заблуждение бывает пунктом в нескольких уроках.
 		_повторы([п["key"] for ц in у["objectives"] for п in ц["goals"]], f"lessons[{у['key']}].goals", к)
@@ -386,6 +388,11 @@ def _пустые_тексты(р: dict, п: list) -> None:
 
 	пусто(р["course"]["summary"], "course.summary")
 	пусто(р["course"]["description"], "course.description")
+	for номер, у in enumerate(р["course"].get("skills") or []):
+		пусто(у["text"], f"course.skills[{номер}].text")
+		for язык, тексты in (у.get("translations") or {}).items():
+			if "text" in тексты:
+				пусто(тексты["text"], f"course.skills[{номер}].translations.{язык}.text")
 	for г in р["chapters"]:
 		пусто(г["description"], f"chapters[{г['key']}].description")
 	if р["document"]:

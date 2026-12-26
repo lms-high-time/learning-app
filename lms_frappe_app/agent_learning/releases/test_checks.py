@@ -12,6 +12,7 @@ from lms_frappe_app.tests.release_sample import (
 	с_видом_документа,
 	с_входной_проверкой,
 	с_компетенциями,
+	с_умениями,
 )
 
 
@@ -69,6 +70,7 @@ class TestПроверкиРелиза(unittest.TestCase):
 			"релиз без пакета агента": lambda р: р.pop("agent"),
 			"перевод карточки и всех глав": перевести,
 			"цели уроков по компетенциям каталога": с_компетенциями,
+			"крупные умения курса": с_умениями,
 			"нити входной проверки": с_входной_проверкой,
 			"вид документа: группы, цепочка, «Коротко»": с_видом_документа,
 			"уроки нити не список": lambda р: р["agent"].update(
@@ -340,6 +342,13 @@ class TestПроверкиРелиза(unittest.TestCase):
 			([], [{"code": "translation_partial", "where": "chapters", "lang": "en", "keys": ["ch-2"]}]),
 		)
 
+	def test_компетенция_в_двух_умениях_курса(self):
+		р = с_умениями(пример_релиза())
+		р["course"]["skills"].append({"title": "Ещё", "text": "Второй раз.", "parts": ["base-1"]})
+		self.assertEqual(
+			checks.проблемы(р)[0], [{"code": "duplicate_key", "where": "course.skills", "key": "base-1"}]
+		)
+
 	def test_знаки_и_длина_в_переводах(self):
 		"""Перевод карточки и названия главы — под тем же правилом `course_card_markup`,
 		что и русская карточка; название в переводе — под пределом названия курса."""
@@ -387,6 +396,15 @@ class TestПроверкиРелиза(unittest.TestCase):
 				("public_text_empty", "chapters[ch-1].description"),
 			],
 		)
+
+	def test_пустой_текст_умения_предупреждение(self):
+		р = с_умениями(пример_релиза())
+		р["course"]["skills"][0]["text"] = " "
+		р["course"]["skills"][0]["translations"]["en"]["text"] = ""
+		критичные, предупреждения = checks.проблемы(р)
+		self.assertEqual(критичные, [])
+		пустые = [п["where"] for п in предупреждения if п["code"] == "public_text_empty"]
+		self.assertEqual(пустые, ["course.skills[0].text", "course.skills[0].translations.en.text"])
 
 	def test_ответы_квиза_в_пакете_агента(self):
 		"""`answers` и `correct` на любой глубине пакета — `agent_leak`, путь — до ключа."""
