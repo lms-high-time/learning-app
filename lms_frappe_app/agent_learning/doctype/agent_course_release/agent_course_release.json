@@ -28,6 +28,7 @@
   "sb_snapshot",
   "agent_frame",
   "agent_entry_check",
+  "course_skills",
   "snapshot"
  ],
  "fields": [
@@ -207,6 +208,16 @@
    "print_hide": 1
   },
   {
+   "fieldname": "course_skills",
+   "fieldtype": "JSON",
+   "label": "Умения для страницы курса",
+   "description": "course.skills релиза как есть — список в порядке автора; нет — []",
+   "hidden": 1,
+   "read_only": 1,
+   "report_hide": 1,
+   "print_hide": 1
+  },
+  {
    "fieldname": "snapshot",
    "fieldtype": "Long Text",
    "label": "Снимок релиза",
@@ -219,7 +230,7 @@
  ],
  "grid_page_length": 50,
  "links": [],
- "modified": "2026-12-06 12:00:00.000000",
+ "modified": "2026-12-26 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Agent Learning",
  "name": "Agent Course Release",

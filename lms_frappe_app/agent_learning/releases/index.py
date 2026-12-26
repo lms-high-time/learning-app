@@ -178,6 +178,7 @@ def строки(релиз: dict, главы: dict[str, str], уроки: dict[
 		)
 	таблицы["agent_frame"] = в_json(рамка_курса)
 	таблицы["agent_entry_check"] = в_json(нити_пакета(релиз))
+	таблицы["course_skills"] = в_json(релиз["course"].get("skills") or [])
 	таблицы["competency_catalog"] = каталог.имя_выпуска(релиз["catalog"]) if "catalog" in релиз else None
 	return таблицы
 
@@ -587,6 +588,11 @@ def рамка(релиз: str) -> dict:
 def нити(релиз: str) -> list[dict]:
 	"""Нити входной проверки релиза (`нити_пакета`) в порядке автора; нет — `[]`."""
 	return _список_json(frappe.db.get_value(РЕЛИЗ, релиз, "agent_entry_check"))
+
+
+def умения(релиз: str) -> list[dict]:
+	"""Крупные умения курса (`course.skills`) в порядке автора; нет — `[]` (learning-services#1007)."""
+	return _список_json(frappe.db.get_value(РЕЛИЗ, релиз, "course_skills"))
 
 
 def нити_и_версия(релиз: str) -> tuple[list[dict], int]:
