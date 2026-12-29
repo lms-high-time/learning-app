@@ -1823,20 +1823,22 @@ strands` — и `strands`, ключи выданных нитей; у длинн
 — тексты, каждый до 1000 знаков; `task_form` — `choice` (выбор из
 вариантов), `free` (свободный ответ), `work` (работа: документ, таблица);
 `hints`, `corrected`, `indirect` — отметки да/нет: были подсказки,
-исправлял после обратной связи, косвенно.
+исправлял после обратной связи, косвенно. `indirect` можно не передавать:
+без него — «нет».
 
 Обязательно по исходу:
 
 | Исход | Обязательно |
 |---|---|
-| `confirmed` | `level`, `task`, `student_action`, `assessment`, `task_form`, `hints`, `corrected`, `indirect`; у уровня 4 — `transfer_difference`, `transfer_adaptation` |
-| `difficulty` | `level` (уровень попытки), `task`, `student_action`, `assessment`, `task_form`, `hints`, `corrected`, `indirect` |
+| `confirmed` | `level`, `task`, `student_action`, `assessment`, `task_form`, `hints`, `corrected`; у уровня 4 — `transfer_difference`, `transfer_adaptation` |
+| `difficulty` | `level` (уровень попытки), `task`, `student_action`, `assessment`, `task_form`, `hints`, `corrected` |
 | `insufficient` | `task`, `assessment` (почему данных не хватило) |
 | `skipped` | `task` (что предлагали); `level` не передаётся |
 
 Только у `confirmed`: `task_form: choice` — не выше уровня 1, `hints` или
-`corrected` — не выше 2. Отметки — только у `confirmed` и `difficulty`, и
-передаются явно: молчание о подсказке обходило бы ограничение. У
+`corrected` — не выше 2. Отметки — только у `confirmed` и `difficulty`;
+`hints` и `corrected` передаются явно: молчание о подсказке обходило бы
+ограничение. У
 `insufficient` и `skipped` проверки не было — отметки не пишутся (в журнале
 0), аналитика по отметкам их не считает.
 

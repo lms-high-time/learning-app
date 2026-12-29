@@ -51,6 +51,11 @@ class TestФормаСвидетельства(UnitTestCase):
 				("difficulty", 3, ТЕКСТЫ, "choice", {**ОТМЕТКИ, "hints": True}),
 				3,
 			),
+			(
+				"о косвенности не сказано — «нет»",
+				("confirmed", 3, ТЕКСТЫ, "free", {"hints": False, "corrected": False}),
+				3,
+			),
 			("недостаточно данных без уровня", ("insufficient", None, ТЕКСТЫ, None, {}), None),
 			("пропуск", ("skipped", None, {"task": "Предложил задачу"}, None, {}), None),
 		):
@@ -100,6 +105,12 @@ class TestФормаСвидетельства(UnitTestCase):
 				("confirmed", 2, ТЕКСТЫ, "free", {"corrected": False}),
 				"evidence_field_required",
 				("field", "hints"),
+			),
+			(
+				"не сказано об исправлении",
+				("difficulty", 2, ТЕКСТЫ, "free", {"hints": False}),
+				"evidence_field_required",
+				("field", "corrected"),
 			),
 			(
 				"у пропуска уровень",
