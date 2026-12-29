@@ -473,21 +473,6 @@ class IntegrationTestДомашкаИДокументКурсаИзРелиза(
 		frappe.set_user("Administrator")
 		права_из_файла(self, ДОМАШКА, ДОКУМЕНТ)
 
-	def сделать_преподавателем(self, пользователь: str, *курсы: str):
-		"""Вписывает в карточки курсов. `Why:` с 2.69 Learning сам не пускает к
-		чужому курсу, и без этого до нашего правила дело не дошло бы."""
-		for курс in курсы:
-			frappe.get_doc(
-				{
-					"doctype": "Course Instructor",
-					"parent": курс,
-					"parenttype": "LMS Course",
-					"parentfield": "instructors",
-					"instructor": пользователь,
-				}
-			).db_insert()
-			frappe.clear_document_cache("LMS Course", курс)
-
 	def отказ(self, действие):
 		with self.assertRaises(Отказ) as пойман:
 			действие()
