@@ -169,6 +169,21 @@ class IntegrationTestСтруктураКурсаИзРелиза(IntegrationTes
 			"Course Lesson", self.свободный_урок, ["chapter", "course"]
 		)
 
+	def сделать_преподавателем(self, пользователь: str, *курсы: str):
+		"""Вписывает в карточки курсов. `Why:` с 2.69 Learning сам не пускает к
+		чужому курсу, и без этого до нашего правила дело не дошло бы."""
+		for курс in курсы:
+			frappe.get_doc(
+				{
+					"doctype": "Course Instructor",
+					"parent": курс,
+					"parenttype": "LMS Course",
+					"parentfield": "instructors",
+					"instructor": пользователь,
+				}
+			).db_insert()
+			frappe.clear_document_cache("LMS Course", курс)
+
 	def отказ(self, действие):
 		with self.assertRaises(Отказ) as пойман:
 			действие()
@@ -259,6 +274,7 @@ class IntegrationTestСтруктураКурсаИзРелиза(IntegrationTes
 		Desk (`delete_items`) — куратором, `delete_documents` — модератором."""
 		куратор = создать_куратора(f"rel-guard-{frappe.generate_hash(length=6)}@example.com")
 		модератор = создать_куратора(f"rel-guard-{frappe.generate_hash(length=6)}@example.com", "Moderator")
+		self.сделать_преподавателем(куратор, self.курс)
 		глава = frappe.db.get_value("Chapter Reference", {"parent": self.курс, "chapter": self.глава}, "name")
 		урок = frappe.db.get_value("Lesson Reference", {"parent": self.глава, "lesson": self.урок}, "name")
 
@@ -277,6 +293,7 @@ class IntegrationTestСтруктураКурсаИзРелиза(IntegrationTes
 		"""`POST /api/resource` со строкой вставляет её по праву `create` на родителе,
 		мимо `validate` курса и главы; строку курса без релиза — можно."""
 		куратор = создать_куратора(f"rel-guard-{frappe.generate_hash(length=6)}@example.com")
+		self.сделать_преподавателем(куратор, self.курс, self.свободный_курс)
 		вторая = frappe.get_doc(
 			{"doctype": "Course Chapter", "course": self.свободный_курс, "title": "Вторая"}
 		).insert()
@@ -455,6 +472,21 @@ class IntegrationTestДомашкаИДокументКурсаИзРелиза(
 		self.addCleanup(frappe.set_user, "Administrator")
 		frappe.set_user("Administrator")
 		права_из_файла(self, ДОМАШКА, ДОКУМЕНТ)
+
+	def сделать_преподавателем(self, пользователь: str, *курсы: str):
+		"""Вписывает в карточки курсов. `Why:` с 2.69 Learning сам не пускает к
+		чужому курсу, и без этого до нашего правила дело не дошло бы."""
+		for курс in курсы:
+			frappe.get_doc(
+				{
+					"doctype": "Course Instructor",
+					"parent": курс,
+					"parenttype": "LMS Course",
+					"parentfield": "instructors",
+					"instructor": пользователь,
+				}
+			).db_insert()
+			frappe.clear_document_cache("LMS Course", курс)
 
 	def отказ(self, действие):
 		with self.assertRaises(Отказ) as пойман:

@@ -253,6 +253,10 @@ def update_course(
 			lang=язык,
 		)
 	документ = frappe.get_doc("LMS Course", course)
+	# Право уже проверил `_автор`. `Why:` с 2.69 Learning пускает к правке курса
+	# только `Moderator` и преподавателей из его карточки, а куратор, который
+	# выпускает курсы, в ней не числится (learning-services#1016).
+	документ.flags.ignore_permissions = True
 	тексты = (
 		("title", title),
 		("short_introduction", summary),

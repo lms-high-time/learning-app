@@ -82,7 +82,7 @@ def добавить(course: str, список_адресов: list[str]) -> dic
 		if запись is not None:
 			пропущены.append({"user": пользователь, "reason": УЖЕ_ТЕСТЕР if запись else УЖЕ_ЗАПИСАН})
 			continue
-		frappe.get_doc(
+		зачисление = frappe.get_doc(
 			{
 				"doctype": "LMS Enrollment",
 				"member": пользователь,
@@ -90,7 +90,12 @@ def добавить(course: str, список_адресов: list[str]) -> dic
 				"member_type": "Student",
 				"agent_tester": 1,
 			}
-		).insert(ignore_permissions=True)
+		)
+		# Право уже проверил вызывающий метод. `Why:` с 2.69 Learning записывает
+		# другого и пускает в неопубликованный курс только от имени автора курса,
+		# а куратор в карточке курса не числится (learning-services#1016).
+		зачисление.flags.managed_by_caller = True
+		зачисление.insert(ignore_permissions=True)
 		добавлены.append(
 			{"user": пользователь, "notified": notices.пригласить_тестера(course, пользователь)}
 		)
