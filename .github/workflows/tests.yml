@@ -32,7 +32,7 @@ env:
   # Why: версии закреплены до патча — плавающий тег меняет окружение CI без
   # коммита, а ключ кэша образов по нему не отличил бы одну сборку от другой.
   REDIS_VERSION: 7.4.11-alpine
-  MARIADB_VERSION: 11.8.9
+  MARIADB_VERSION: 11.8.10
   # Зеркало официальных образов Docker Hub в ECR Public.
   IMAGE_MIRROR: public.ecr.aws/docker/library
 
