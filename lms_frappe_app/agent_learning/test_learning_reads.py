@@ -178,7 +178,10 @@ class IntegrationTestЧтенияLearning(IntegrationTestCase):
 		self.assertEqual(len(вызвать("get_course_completion_data")), 2)
 
 	def test_ведущий_групп_видит_группы_и_статистику(self):
-		"""`Batch Evaluator` Learning — персонал для групп и статистики."""
+		"""`Batch Evaluator` Learning — персонал для групп и статистики.
+
+		Группа опубликована: черновики групп Learning с 2.69 показывает
+		только `Moderator`."""
 		self.addCleanup(frappe.set_user, "Administrator")
 		суффикс = frappe.generate_hash(length=6)
 		ведущий = создать_куратора(f"lbe-{суффикс}@example.com", "Batch Evaluator")
@@ -188,6 +191,7 @@ class IntegrationTestЧтенияLearning(IntegrationTestCase):
 				"title": f"Группа {суффикс}",
 				"start_date": "2099-01-01",
 				"end_date": "2099-12-31",
+				"published": 1,
 			}
 		)
 		группа.flags.ignore_validate = True

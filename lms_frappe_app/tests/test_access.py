@@ -418,7 +418,12 @@ class IntegrationTestSignUp(IntegrationTestCase):
 	def test_форма_learning_создаёт_аккаунт(self):
 		адрес = self.новый_адрес()
 
-		self.assertEqual(sign_up_learning(адрес, "Новый Ученик", 1, ""), (1, проверьте_почту()))
+		# Почту Learning с 2.69 спрашивает сам, мимо нашего `почта_есть`.
+		with patch(
+			"frappe.email.doctype.email_account.email_account.EmailAccount.find_default_outgoing",
+			return_value=True,
+		):
+			self.assertEqual(sign_up_learning(адрес, "Новый Ученик", 1, ""), (1, проверьте_почту()))
 		self.assertTrue(frappe.db.exists("User", адрес))
 
 

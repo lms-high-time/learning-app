@@ -175,15 +175,24 @@ class CourseAllocation(Document):
 
 def записать_зачисление(участник: str, course: str) -> None:
 	"""Зачисление — единственное основание доступа к курсу, и заводится оно
-	одним способом, из какого бы места ни пришёл повод."""
-	frappe.get_doc(
+	одним способом, из какого бы места ни пришёл повод.
+
+	`Why:` с 2.69 Learning не даёт записать другого человека никому, кроме
+	автора курса (`LMSEnrollment.enforce_member_ownership`), и на
+	`ignore_permissions` не смотрит. Признак записи через группу снимает ровно
+	эту проверку: ученика уже разрешило само назначение. Остальные — курс
+	опубликован, оплачен — работают как прежде (learning-services#1016).
+	"""
+	зачисление = frappe.get_doc(
 		{
 			"doctype": "LMS Enrollment",
 			"member": участник,
 			"course": course,
 			"member_type": "Student",
 		}
-	).insert(ignore_permissions=True)
+	)
+	зачисление.flags.via_batch_enrollment = True
+	зачисление.insert(ignore_permissions=True)
 
 
 def адресаты_назначения(name: str, organization: str, audience: str) -> list[str]:

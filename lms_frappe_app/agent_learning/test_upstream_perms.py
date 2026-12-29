@@ -336,7 +336,8 @@ class IntegrationTestEnrollmentWrites(IntegrationTestCase):
 		frappe.set_user(self.ученик)
 		for поле, значение in поля.items():
 			with self.subTest(поле=поле):
-				with self.assertRaises(frappe.PermissionError):
+				# Курс, ученика и группу с 2.69 запирает и сам Learning — своей ошибкой.
+				with self.assertRaises((frappe.PermissionError, frappe.CannotChangeConstantError)):
 					self._изменить(self.зачисление, {поле: значение})
 
 		frappe.set_user("Administrator")
@@ -486,7 +487,8 @@ class IntegrationTestEnrollmentWrites(IntegrationTestCase):
 		группа = self._группа(суффикс, курс)
 
 		frappe.set_user(self.ученик)
-		with self.assertRaises(frappe.ValidationError):
+		# До 2.69 отказ был `ValidationError`, с 2.69 — `PermissionError`.
+		with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
 			frappe.client.insert({"doctype": "LMS Batch Enrollment", "batch": группа, "member": self.чужой})
 
 		frappe.set_user("Administrator")
